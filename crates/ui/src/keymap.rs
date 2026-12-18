@@ -598,6 +598,26 @@ impl Keymap {
         }
     }
 
+    /// The actions bound in `ctxs` in the mode, one each, in table order.
+    pub fn actions_in(&self, ctxs: &[Ctx], vim: bool) -> Vec<Action> {
+        let mut out = Vec::new();
+        for b in &self.bindings {
+            if ctxs.contains(&b.ctx) && Self::applies(b, vim) && !out.contains(&b.action) {
+                out.push(b.action);
+            }
+        }
+        out
+    }
+
+    /// The first key of an action in one context, as a chord: what a menu
+    /// sends to run the action as its key would.
+    pub fn chord_in(&self, ctx: Ctx, action: Action, vim: bool) -> Option<Chord> {
+        self.bindings
+            .iter()
+            .filter(|b| b.ctx == ctx && b.action == action && Self::applies(b, vim))
+            .find_map(|b| b.keys.first()?.0.first().copied())
+    }
+
     /// Looks up a key sequence in the given contexts (first match wins).
     pub fn lookup(&self, ctxs: &[Ctx], vim: bool, seq: &[Chord]) -> Lookup {
         let mut prefix = false;
@@ -808,6 +828,42 @@ pub fn menu_entry(a: Action) -> (MenuGroup, &'static str) {
         Settings => (G::App, "settings"),
         Help => (G::App, HELP_LABEL),
         Quit => (G::App, "quit"),
+        // The commands of the panes and the dialogs: they have no Ctrl+W key,
+        // so the Ctrl+W menu never lists them. The menu of the right button does.
+        Palette => (G::App, "command palette"),
+        PickValue => (G::App, "pick value"),
+        TreeOpen => (G::App, "open / fold"),
+        TreeExpand => (G::App, "expand"),
+        TreeCollapse => (G::App, "collapse"),
+        TreeNewRequest => (G::App, "new request here"),
+        TreeNewFolder => (G::App, "new folder"),
+        TreeRename => (G::App, "rename"),
+        TreeFolderSettings => (G::App, "folder settings"),
+        TreeRunFolder => (G::App, "run folder"),
+        TreeDuplicate => (G::App, "duplicate"),
+        TreeDelete => (G::App, "delete"),
+        TreeMove => (G::App, "move"),
+        TreeFilter => (G::App, "filter"),
+        ViewPretty => (G::App, "pretty view"),
+        ViewRaw => (G::App, "raw view"),
+        ViewHex => (G::App, "hex view"),
+        Search => (G::App, "search"),
+        Filter => (G::App, "jq filter"),
+        FilterHere => (G::App, "filter here"),
+        CopyPath => (G::App, "copy jq path"),
+        PrevMessage => (G::App, "previous message"),
+        NextMessage => (G::App, "next message"),
+        SearchNext => (G::App, "next match"),
+        SearchPrev => (G::App, "previous match"),
+        FoldToggle => (G::App, "fold / unfold"),
+        FoldAll => (G::App, "fold all"),
+        UnfoldAll => (G::App, "unfold all"),
+        ToggleWrap => (G::App, "wrap"),
+        CopyBody => (G::App, "copy body"),
+        SaveBody => (G::App, "save body"),
+        OpenPager => (G::App, "open in $PAGER"),
+        ToggleRow => (G::App, "toggle row"),
+        DeleteRow => (G::App, "delete row"),
         other => (G::App, other.description()),
     }
 }
@@ -933,6 +989,11 @@ pub const FIXED_KEYS: &[(&str, &str, &str)] = &[
         "Focus panes, select rows, switch and close tabs, press buttons",
     ),
     ("Mouse", "Double-click", "Open a request from the tree"),
+    (
+        "Mouse",
+        "Right click",
+        "Open the commands of the pane or the dialog under the pointer in a menu",
+    ),
     ("Mouse", "Drag a tree item onto a folder", "Move it"),
     (
         "Mouse",

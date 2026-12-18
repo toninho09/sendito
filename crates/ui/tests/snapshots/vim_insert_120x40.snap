@@ -41,4 +41,4 @@ expression: screen
 │                            ││                                                                                        │
 │                            ││                                                                                        │
 ╰─── 6 requests · 2 folders ─╯╰────────────────────────────────────────────────────────────────────────────────────────╯
- INSERT   demo                ^⏎/F5 send · ^S save · Esc normal mode · Tab next field · ^P commands · ^W menu · F1 help
+ INSERT   demo                          ^⏎/F5 send · Esc normal mode · Tab next field · ^P commands · ^W menu · F1 help

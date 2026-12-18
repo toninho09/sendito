@@ -975,7 +975,9 @@ Import gaps are listed in [DEBT.md](DEBT.md).
   an error stays until a new message replaces it, with the hints that fit
   beside it (the message gets at most half of the free room). The hints are
   in order of use: a narrow footer drops the last ones first. They show the
-  keys of the keymap, so a changed key shows in the footer. `[ui] hints` sets
+  keys of the keymap, so a changed key shows in the footer. A command that
+  does not apply now has no hint: no `save` for a clean request, no `cancel`
+  when nothing runs. `[ui] hints` sets
   how many hints show: `full` (all that fit, the default), `short` (the three
   most used) or `off`. Dialogs always show all their keys. A run tab shows its
   own keys (run again, choose row, show response).
@@ -1025,7 +1027,8 @@ Import gaps are listed in [DEBT.md](DEBT.md).
   text of the open section has the word, the search box holds it. The
   prose is in `crates/ui/src/help/`.
 * **Ctrl+W menu**: after `Ctrl+W`, a box at the bottom right lists every key
-  that can follow, in groups (Request, Tabs, Focus & layout, Open, App). It
+  that can follow and applies now (no save for a clean request, no cancel when
+  nothing runs), in groups (Request, Tabs, Focus & layout, Open, App). It
   comes from the keymap, so your overrides show. Press a key or click an
   entry to run it; `Esc` or a click elsewhere closes it.
 * **Overlays** over a dimmed backdrop: command palette, help, settings,
@@ -1098,6 +1101,20 @@ only while the pointer is over the dialog. A click truly outside closes it,
 except confirmations and the environment, MCP, OAuth and keymap editors,
 which ask to save first,
 and a prompt or import dialog with typed text, which asks before discarding it.
+**Right click**: it focuses the pane or selects the row under the pointer as a
+click does, without acting (a text with a selection keeps it), then opens a
+menu at the pointer with the commands of that pane, each with its key: the
+commands of the pane first, then the global ones by `Ctrl+W` group under the
+title of the group, without the navigation keys. The menu lists only the
+commands that apply where it is opened (no save for a clean request, no
+cancel when nothing runs). `↑` `↓` move, `Enter` runs, `Esc` or a click
+outside closes; a click on a row runs it and a click on the border keeps the
+menu. A menu longer than its box shows 18 rows and scrolls with the selection;
+its footer says how many rows are out of view.
+Over a dialog, the menu lists the commands of the dialog (save, new, delete,
+...); over the palette, a picker or the help, the right click does nothing.
+Outside a pane, it opens the palette. A command that no longer applies when it
+is chosen (the focus moved) is refused with a reason.
 
 **Vim mode** (`[ui] vim_mode` or Settings): modal editors (normal / insert /
 visual / visual-line) with `hjkl`, `w b e`, `0 ^ $`, `gg G`,

@@ -84,6 +84,7 @@ review of the screenshots, without new critic rounds. What changed:
 | `[x]` | `[✓]` |
 | Hint row and status line on two rows | One footer row: status segments on the left, key hints on the right with short key names (`^S`, `⏎`); a note replaces the hints for 10 s; `[ui] hints` = `full` / `short` / `off` (decision 6 holds: "F1 help" always shows) |
 | `Ctrl+W` pending: a fixed hint line | A which-key box at the bottom right, built from the keymap, grouped; a click runs the entry |
+| The right button does nothing | A menu at the pointer with the commands of the pane or the dialog under it, each with its key; `Enter` runs, `Esc` or a click outside closes; outside a pane, the palette |
 | Help in one column | One column with a sidebar of sections in groups: Guide (F1 opens "Start here"), Tutorials, Keys (all keys, each keymap context, fixed keys, symbols, commands), Functions; `Tab` / `Shift+Tab` open the next / previous section; a group name is not a section; the search applies to the open section |
 | Kept | Decisions 1–5, 6, 7 and 9 |
 

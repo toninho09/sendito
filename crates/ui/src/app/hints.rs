@@ -19,12 +19,40 @@ impl App {
     }
 
     pub fn hints(&mut self) -> Vec<(String, String)> {
-        let k = |s: &Self, a: Action| s.keymap.hint(a, s.vim);
+        // A command that does not apply here gives an empty key; the end of
+        // `hints` drops its row, so the next hint moves up.
+        let k = |s: &Self, a: Action| {
+            if s.action_applies(a) {
+                s.keymap.hint(a, s.vim)
+            } else {
+                String::new()
+            }
+        };
         // The first key of an action in the tree, the response viewer or a dialog.
-        let tk = |s: &Self, a: Action| s.keymap.hint_in(Ctx::Tree, a, s.vim);
-        let rk = |s: &Self, a: Action| s.keymap.hint_in(Ctx::Response, a, s.vim);
+        let tk = |s: &Self, a: Action| {
+            if s.action_applies(a) {
+                s.keymap.hint_in(Ctx::Tree, a, s.vim)
+            } else {
+                String::new()
+            }
+        };
+        let rk = |s: &Self, a: Action| {
+            if s.action_applies(a) {
+                s.keymap.hint_in(Ctx::Response, a, s.vim)
+            } else {
+                String::new()
+            }
+        };
         let dk = |s: &Self, a: Action| s.keymap.hint_in(Ctx::Dialog, a, s.vim);
         let mut v: Vec<(String, String)> = Vec::new();
+        if self.menu.is_some() {
+            v.extend([
+                ("↑↓".into(), "choose".into()),
+                ("Enter".into(), "run".into()),
+                ("Esc".into(), "close".into()),
+            ]);
+            return v;
+        }
         if self.complete.is_some() && self.overlay.is_none() {
             v.extend([
                 ("type".into(), "filter".into()),
@@ -304,14 +332,10 @@ impl App {
             .is_some_and(|r| r.streaming_input);
         // Keys of a running call come first, whichever pane has focus.
         if streaming {
-            v.extend([
-                (self.send_hint(), "send message".into()),
-                (k(self, Action::EndStream), "end stream".into()),
-                (k(self, Action::Cancel), "cancel".into()),
-            ]);
-        } else if running {
-            v.push((k(self, Action::Cancel), "cancel".into()));
+            v.push((self.send_hint(), "send message".into()));
         }
+        v.push((k(self, Action::EndStream), "end stream".into()));
+        v.push((k(self, Action::Cancel), "cancel".into()));
         // A watched tab sends again on a timer: say how to stop it.
         if self.tab().is_some_and(|t| t.watch.is_some()) {
             v.push((k(self, Action::WatchToggle), "stop watch".into()));
@@ -371,10 +395,7 @@ impl App {
                     (tk(self, Action::TreeRename), "rename".into()),
                     (tk(self, Action::TreeNewFolder), "new folder".into()),
                     (tk(self, Action::TreeRunFolder), "run folder".into()),
-                    (
-                        format!("{} / drag", tk(self, Action::TreeMove)),
-                        "move".into(),
-                    ),
+                    (tk(self, Action::TreeMove), "move / drag".into()),
                     (tk(self, Action::TreeDuplicate), "duplicate".into()),
                     (tk(self, Action::ToggleFavorite), "favorite".into()),
                     (
@@ -614,6 +635,7 @@ impl App {
         // The footer always keeps the last two: the Ctrl+W menu and F1.
         v.push((crate::keymap::MENU_PREFIX.into(), "menu".into()));
         v.push((k(self, Action::Help), crate::keymap::HELP_LABEL.into()));
+        v.retain(|(key, _)| !key.is_empty());
         v
     }
 }

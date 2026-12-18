@@ -13,6 +13,8 @@ struct Servers {
     _rt: tokio::runtime::Runtime,
 }
 
+use sendito_ui::keymap::Action;
+
 fn servers() -> Servers {
     let rt = tokio::runtime::Runtime::new().must();
     let (http, grpc, ws) = rt.block_on(async {
@@ -4713,4 +4715,317 @@ fn flow_http_failure_hint() {
         ),
         "{body}"
     );
+}
+
+/// The index of the tree row under a screen position, from the hits of the
+/// last draw.
+fn tree_row_at(h: &Harness, x: u16, y: u16) -> usize {
+    use sendito_ui::app::Hit;
+    h.app
+        .hits
+        .iter()
+        .filter_map(|(r, hit)| match hit {
+            Hit::TreeRow(i) if r.contains((x, y).into()) => Some(*i),
+            _ => None,
+        })
+        .next_back()
+        .must()
+}
+
+/// The right button on a tree row selects the row and lists the commands of
+/// the tree at the pointer. Enter runs the first one, "open": it expands a
+/// folder and opens a request.
+#[test]
+fn flow_context_menu_on_a_tree_row() {
+    use sendito_ui::keymap::Action;
+    let mut h = harness(&servers(), 120, 40);
+    h.draw();
+    let (x, y) = h.find("Users").must();
+    let row = tree_row_at(&h, x + 1, y);
+    h.right_click(x + 1, y);
+    assert_eq!(
+        h.app.tree.selected, row,
+        "the right button selects the folder"
+    );
+    let menu = h.app.menu.as_ref().must();
+    assert_eq!(menu.title, "Sidebar tree");
+    assert_eq!(menu.command(0), Some(Action::TreeOpen));
+    assert_eq!(menu.at, (x + 1, y), "the menu opens at the pointer");
+    h.key("enter");
+    assert!(h.app.menu.is_none(), "Enter closes the menu");
+    assert!(
+        h.app.tabs.is_empty(),
+        "Enter expanded the folder, it did not open a tab"
+    );
+    // The request under the folder.
+    let (x, y) = h.find("list users").must();
+    let row = tree_row_at(&h, x + 1, y);
+    h.right_click(x + 1, y);
+    assert_eq!(
+        h.app.tree.selected, row,
+        "the right button selects the request"
+    );
+    assert!(row > 0);
+    assert_eq!(h.app.menu.as_ref().must().at, (x + 1, y));
+    assert!(h.app.tabs.is_empty(), "the right button does not open it");
+    h.key("enter");
+    assert_eq!(h.app.tabs.len(), 1, "Enter ran 'open'");
+}
+
+/// A click on the border of the menu keeps it, a click on a row runs the
+/// command, and a click elsewhere closes the menu.
+#[test]
+fn flow_context_menu_takes_the_mouse() {
+    use sendito_ui::app::Hit;
+    use sendito_ui::keymap::Action;
+    let mut h = harness(&servers(), 120, 40);
+    h.key("ctrl+w h down enter");
+    let (x, y) = h.find("list users").must();
+    h.right_click(x + 1, y);
+    let menu = h.hit_rect(|hit| matches!(hit, Hit::Menu(None)));
+    let before = h.app.tabs.len();
+    // The top-left corner is the border of the box.
+    h.click(menu.x, menu.y);
+    assert!(h.app.menu.is_some(), "a click on the border keeps the menu");
+    let open = h.hit_rect(|hit| matches!(hit, Hit::Menu(Some(Action::TreeOpen))));
+    h.click(open.x + 2, open.y);
+    assert!(h.app.menu.is_none(), "a click on a row closes the menu");
+    assert_eq!(h.app.tabs.len(), before + 1, "the click ran 'open'");
+    // Open it again on the last tree row, then click outside: the response
+    // pane, far from the menu.
+    let row = h.hit_rect(|hit| matches!(hit, Hit::TreeRow(_)));
+    h.right_click(row.x + 4, row.y);
+    assert!(h.app.menu.is_some());
+    h.click(119, 20);
+    assert!(h.app.menu.is_none(), "a click outside closes the menu");
+}
+
+/// The right button on a button of the request strip focuses the strip and
+/// opens its menu; it does not press the button.
+#[test]
+fn flow_context_menu_does_not_press_a_button() {
+    use sendito_ui::app::{Focus, Hit};
+    let mut h = harness(&servers(), 120, 40);
+    open(&mut h, "list users");
+    let send = h.hit_rect(|hit| matches!(hit, Hit::Bar(2)));
+    h.right_click(send.x + 1, send.y);
+    assert_eq!(
+        h.app.focus,
+        Focus::Bar(2),
+        "the right button focuses the strip"
+    );
+    assert_eq!(h.app.menu.as_ref().must().title, "Request");
+    let t = h.app.tab().must();
+    assert!(t.running.is_none(), "the right button does not send");
+    assert!(t.response.is_none(), "the right button does not send");
+}
+
+/// The right button on a part of the screen without commands opens the
+/// palette.
+#[test]
+fn flow_context_menu_outside_a_pane_opens_the_palette() {
+    use sendito_ui::app::Hit;
+    use sendito_ui::overlay::Overlay;
+    let mut h = harness(&servers(), 120, 40);
+    h.draw();
+    let new_tab = h.hit_rect(|hit| matches!(hit, Hit::NewTab));
+    h.right_click(new_tab.x, new_tab.y);
+    assert!(matches!(h.app.overlay, Some(Overlay::Palette(_))));
+    assert!(h.app.menu.is_none());
+}
+
+/// A command of the menu that no longer applies when it is chosen is refused
+/// with a reason.
+#[test]
+fn flow_context_menu_refuses_a_stale_command() {
+    use sendito_ui::app::{Focus, StatusKind};
+    use sendito_ui::keymap::Action;
+    let mut h = harness(&servers(), 120, 40);
+    h.key("ctrl+w h down enter");
+    let (x, y) = h.find("list users").must();
+    h.right_click(x + 1, y);
+    assert_eq!(
+        h.app.menu.as_ref().must().command(0),
+        Some(Action::TreeOpen)
+    );
+    // The focus leaves the tree while the menu is open.
+    h.app.focus = Focus::RespBody;
+    h.key("enter");
+    let (msg, kind, _) = h.app.status.as_ref().must();
+    assert!(msg.contains("no longer applies here"), "{msg}");
+    assert_eq!(*kind, StatusKind::Warn);
+    assert!(h.app.menu.is_none(), "the menu closes");
+    assert!(h.app.tabs.is_empty(), "nothing opened");
+}
+
+/// The commands of the menu that is open.
+fn menu_commands(h: &Harness) -> Vec<Action> {
+    let menu = h.app.menu.as_ref().must();
+    (0..menu.rows.len())
+        .filter_map(|i| menu.command(i))
+        .collect()
+}
+
+/// The menu lists only the commands that apply to what is pointed at, so a
+/// row never leads to a refusal: at the start screen the tree has no send,
+/// save or cancel; a clean request has no save; a changed one has it.
+#[test]
+fn flow_context_menu_lists_only_what_applies() {
+    use sendito_ui::app::Hit;
+    use sendito_ui::keymap::Action;
+    let mut h = harness(&servers(), 120, 40);
+    h.key("ctrl+w h down enter");
+    let (x, y) = h.find("list users").must();
+    h.right_click(x + 1, y);
+    let listed = menu_commands(&h);
+    for a in [
+        Action::TreeOpen,
+        Action::ToggleFavorite,
+        Action::TreeNewRequest,
+    ] {
+        assert!(listed.contains(&a), "{a:?} applies to a request row");
+    }
+    for a in [Action::Send, Action::Save, Action::Cancel, Action::CloseTab] {
+        assert!(!listed.contains(&a), "{a:?} needs a tab");
+    }
+    // A clean request: send applies, save does not.
+    open(&mut h, "list users");
+    let send = h.hit_rect(|hit| matches!(hit, Hit::Bar(2)));
+    h.right_click(send.x + 1, send.y);
+    let listed = menu_commands(&h);
+    assert!(listed.contains(&Action::Send));
+    assert!(
+        !listed.contains(&Action::Save),
+        "a clean request needs no save"
+    );
+    assert!(!listed.contains(&Action::Cancel), "nothing runs");
+    assert!(!listed.contains(&Action::TreeOpen), "not a tree command");
+    // Change the endpoint: save applies.
+    let url = h.hit_rect(|hit| matches!(hit, Hit::Bar(1)));
+    h.click(url.x + 2, url.y);
+    h.type_text("/x");
+    assert!(h.app.tab().must().dirty());
+    h.right_click(send.x + 1, send.y);
+    assert!(menu_commands(&h).contains(&Action::Save));
+}
+
+/// The up and down keys skip the titles of the groups: every step lands on a
+/// command, and the selection stops at the first and the last one.
+#[test]
+fn flow_context_menu_skips_the_group_titles() {
+    use sendito_ui::app::MenuRow;
+    let mut h = harness(&servers(), 120, 40);
+    h.key("ctrl+w h down enter");
+    let (x, y) = h.find("list users").must();
+    h.right_click(x + 1, y);
+    let listed = menu_commands(&h);
+    let n = listed.len();
+    assert!(n > 1);
+    for a in &listed[1..] {
+        h.key("down");
+        let menu = h.app.menu.as_ref().must();
+        assert_eq!(menu.command(menu.sel), Some(*a));
+    }
+    for _ in 0..2 {
+        h.key("down");
+    }
+    let menu = h.app.menu.as_ref().must();
+    assert_eq!(
+        menu.command(menu.sel),
+        Some(listed[n - 1]),
+        "down stops at the last command"
+    );
+    for _ in 0..n + 1 {
+        h.key("up");
+    }
+    let menu = h.app.menu.as_ref().must();
+    assert_eq!(
+        menu.command(menu.sel),
+        Some(listed[0]),
+        "up stops at the first command"
+    );
+    // The tree commands come first without a title; the global commands
+    // follow, each group under its title.
+    assert!(matches!(menu.rows[0], MenuRow::Command(..)));
+    let groups = menu
+        .rows
+        .iter()
+        .filter(|r| matches!(r, MenuRow::Group(_)))
+        .count();
+    assert!(groups >= 2, "the global commands have group titles");
+}
+
+/// A menu longer than its box scrolls its rows: the selection stays in
+/// view and the rows out of view take no click.
+#[test]
+fn flow_context_menu_scrolls_at_the_end() {
+    use sendito_ui::app::Hit;
+    let mut h = harness(&servers(), 120, 40);
+    h.key("ctrl+w h down enter");
+    let (x, y) = h.find("list users").must();
+    h.right_click(x + 1, y);
+    let listed = menu_commands(&h);
+    let n = listed.len();
+    assert!(
+        n > 18,
+        "the tree menu at the start screen is longer than a box"
+    );
+    let last = listed[n - 1];
+    let hit = |h: &mut Harness, a: Action| {
+        h.hit_opt(move |hit| matches!(hit, Hit::Menu(Some(x)) if *x == a))
+    };
+    assert!(
+        hit(&mut h, last).is_none(),
+        "the last command is out of view"
+    );
+    assert!(hit(&mut h, Action::TreeOpen).is_some());
+    for _ in 0..n {
+        h.key("down");
+    }
+    let menu = h.app.menu.as_ref().must();
+    assert_eq!(
+        menu.command(menu.sel),
+        Some(last),
+        "down stops at the last command"
+    );
+    assert!(hit(&mut h, last).is_some(), "the window scrolled");
+    assert!(
+        hit(&mut h, Action::TreeOpen).is_none(),
+        "the first row is out of view"
+    );
+}
+
+/// Over a dialog, the menu lists the commands of the dialog. The palette and
+/// the other pickers ignore the right button.
+#[test]
+fn flow_context_menu_on_a_dialog() {
+    use sendito_ui::app::Hit;
+    use sendito_ui::app::OverlayHit;
+    use sendito_ui::keymap::Action;
+    use sendito_ui::overlay::Overlay;
+    let mut h = harness(&servers(), 120, 40);
+    h.app.open_env_editor();
+    h.draw();
+    let dialog = h.hit_rect(|hit| matches!(hit, Hit::Overlay(OverlayHit::Dialog)));
+    h.right_click(dialog.x + 2, dialog.y + 2);
+    let menu = h.app.menu.as_ref().must();
+    assert_eq!(menu.title, "Environments");
+    assert_eq!(
+        menu.command(0),
+        Some(Action::DialogConfirm),
+        "save comes first"
+    );
+    assert!(matches!(h.app.overlay, Some(Overlay::Env(_))));
+    // Enter runs "save": the editor stays open and the status line says so.
+    h.key("enter");
+    assert!(h.app.menu.is_none());
+    assert!(matches!(h.app.overlay, Some(Overlay::Env(_))));
+    let (msg, _, _) = h.app.status.as_ref().must();
+    assert!(msg.starts_with("saved "), "{msg}");
+    // The palette ignores the right button.
+    h.app.open_palette("");
+    h.draw();
+    h.right_click(dialog.x + 2, dialog.y + 2);
+    assert!(h.app.menu.is_none(), "the palette has no menu");
+    assert!(matches!(h.app.overlay, Some(Overlay::Palette(_))));
 }

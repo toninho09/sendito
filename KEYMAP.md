@@ -205,6 +205,7 @@ These are handled by the widgets themselves and cannot be remapped.
 | Vim mode | / | Search (response) or filter (tree) |
 | Mouse | Click | Focus panes, select rows, switch and close tabs, press buttons |
 | Mouse | Double-click | Open a request from the tree |
+| Mouse | Right click | Open the commands of the pane or the dialog under the pointer in a menu |
 | Mouse | Drag a tree item onto a folder | Move it |
 | Mouse | Drag a pane border | Resize the sidebar or the request/response split |
 | Mouse | Wheel | Scroll the pane under the pointer |

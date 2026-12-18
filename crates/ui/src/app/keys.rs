@@ -173,6 +173,11 @@ impl App {
         // A confirmation or note lasts until the next key press; warnings and
         // errors stay until replaced.
         self.clear_transient_status();
+        // The menu of the right button reads ↑↓, Enter and Esc; any other key
+        // closes it and goes on.
+        if self.menu_key(key) {
+            return;
+        }
         if self.overlay.is_some() {
             self.complete = None;
             self.overlay_key(key);

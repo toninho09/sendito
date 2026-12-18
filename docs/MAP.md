@@ -270,6 +270,7 @@ the module for the surface you are changing.
 | Help (F1): the groups and sections, the key and function tables, `{key:action}` in the prose, the `{options}` line that becomes the Options table | `crates/ui/src/app/help.rs::help_sections` (the `{options}` marker: `options_table`; `:help <word>` finds a section by name, then by text: `find_section`); the guide and tutorial texts in `crates/ui/src/help/` (a new tutorial is a `.txt` file and a row of `TUTORIAL_TEXTS`); the sidebar in `crates/ui/src/draw/overlay/palette.rs::draw_help` |
 | Overlay keys, dialog accept actions | `crates/ui/src/app/overlay_keys.rs`, `crates/ui/src/app/dialogs.rs` |
 | Mouse hits, wheel, drag, clicks | `crates/ui/src/app/mouse.rs` |
+| Menu of the right button (commands of the pane or the dialog under the pointer) | `crates/ui/src/app/menu.rs` (the rows, the commands that apply, the keys, the stale-command check), `crates/ui/src/draw/menu.rs` (the box at the pointer), the short labels in `crates/ui/src/keymap.rs::menu_entry` |
 | Session bootstrap, `RunOptions`, scripted input for benches | `crates/ui/src/lib.rs` |
 | Open tab: editors per field, model ↔ widgets, response state, gRPC/MCP/WS session state | `crates/ui/src/tab/` (`fields.rs` field list, `editors.rs` model ↔ widgets, `response.rs` response state) |
 | Text editor: multi-line, selection, undo, clipboard, `{{var}}` and JSON highlighting, vim subset | `crates/widgets/src/editor/` (`conventional.rs`, `vim.rs`, `render.rs`) |
@@ -320,6 +321,7 @@ Every clickable region is registered in `app.hits` while drawing.
 | A field of the Options tab | `crates/ui/src/tab/fields.rs` (`Field`, its `label` and `help`) → `crates/ui/src/tab/editors.rs::fields` (the Options tab of its kind) → the in-app help (F1) builds its table from both |
 | A new setting | `crates/store/src/config.rs` (field) → `crates/ui/src/overlay/settings.rs::SettingId` (`key`, `typed`, `opens`, `heading`) and `SETTINGS` → `crates/ui/src/app/settings.rs` (`setting_value`, `change_setting` or `set_typed_setting`, `setting_note`) → [FEATURES.md](FEATURES.md#settings) |
 | A new dialog | `crates/ui/src/overlay/mod.rs::Overlay` → `crates/ui/src/draw/overlay/` (build a `draw::dialog::shell` + `draw::dialog::buttons`) → hits in `crates/ui/src/app/mouse.rs` → snapshots |
+| A command that the menu of the right button lists with a short label | `crates/ui/src/keymap.rs::menu_entry`; a dialog lists its commands in `crates/ui/src/app/menu.rs::dialog_commands` |
 
 ## Headless CLI
 

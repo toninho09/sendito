@@ -36,9 +36,14 @@ struct Group {
 
 /// The rows of each group that has some, in menu order.
 fn groups(app: &App) -> Vec<Group> {
-    let entries = app
+    // A command that does not apply now is not offered, as in the menu of
+    // the right button.
+    let entries: Vec<_> = app
         .keymap
-        .continuations(&[Ctx::Global], app.vim, &app.pending);
+        .continuations(&[Ctx::Global], app.vim, &app.pending)
+        .into_iter()
+        .filter(|(_, a)| app.action_applies(*a))
+        .collect();
     let mut out = Vec::new();
     for g in MenuGroup::ALL {
         let mut rows: Vec<Row> = Vec::new();

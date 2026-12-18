@@ -1,0 +1,25 @@
+---
+source: crates/ui/tests/snapshots.rs
+expression: screen
+---
+╭─ Sidebar tree ──────────────────╮
+│                                 │
+│     ⏎  open / fold              │
+│ Right  expand                   │
+│  Left  collapse                 │
+│     n  new request here         │
+│     N  new folder               │
+│     r  rename                   │
+│     s  folder settings          │
+│     R  run folder               │
+│     d  duplicate                │
+│   Del  delete                   │
+│     m  move                     │
+│     /  filter                   │
+│     f  favorite                 │
+│ Tabs                            │
+│    ^N  new HTTP                 │
+│  ^W g  new gRPC                 │
+│  ^W y  new WebSocket            │
+│  ^W E  new SSE                  │
+ ↑↓ choose   13 more   Esc close ─╯

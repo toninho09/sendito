@@ -34,10 +34,12 @@ impl App {
                         m.modifiers.contains(KeyModifiers::SHIFT),
                     );
                 } else {
-                    // A click on nothing still closes the Ctrl+W menu.
+                    // A click on nothing still closes the Ctrl+W menu and the context menu.
                     self.pending.clear();
+                    self.menu = None;
                 }
             }
+            MouseEventKind::Down(MouseButton::Right) => self.on_right_click(x, y),
             MouseEventKind::Down(MouseButton::Middle) => {
                 if self.overlay.is_none()
                     && let Some((_, Hit::Tab(i))) = self.hit_at(x, y)
@@ -221,22 +223,27 @@ impl App {
         double: bool,
         shift: bool,
     ) {
+        // A click on a menu runs that row: the Ctrl+W menu closes with its
+        // pending keys, the menu of the right button with its checks. A click
+        // elsewhere closes both and acts as usual.
+        if let Hit::Menu(a) = hit {
+            if let Some(a) = a {
+                if self.menu.is_some() {
+                    self.choose_menu(a);
+                } else {
+                    self.pending.clear();
+                    self.dispatch(a);
+                }
+            }
+            return;
+        }
+        self.pending.clear();
+        self.menu = None;
         if self.overlay.is_some() {
             if let Hit::Overlay(oh) = hit {
                 self.overlay_click(oh, rect, x, y, double);
             }
             return;
-        }
-        // A click on the Ctrl+W menu runs that entry; a click elsewhere
-        // closes the menu and acts as usual.
-        if !self.pending.is_empty() {
-            self.pending.clear();
-            if let Hit::Menu(a) = hit {
-                if let Some(a) = a {
-                    self.dispatch(a);
-                }
-                return;
-            }
         }
         if let Hit::CompleteItem(i) = hit {
             if let Some(c) = &mut self.complete {
@@ -247,6 +254,13 @@ impl App {
             return;
         }
         self.complete = None;
+        let (rx, ry) = (x.saturating_sub(rect.x), y.saturating_sub(rect.y));
+        // The stop button and the buttons of the response are reached only by
+        // the mouse and keep the focus. Every other hit is pointed at first,
+        // as the right button does, then acts on it.
+        if !matches!(hit, Hit::Bar(3) | Hit::RespAction(_)) {
+            self.point_at(&hit, ry);
+        }
         match hit {
             Hit::Tab(i) => {
                 self.active = i;
@@ -261,20 +275,14 @@ impl App {
             Hit::HelpButton => self.open_help(),
             Hit::SidebarMode(m) => {
                 self.sidebar_mode = m;
-                self.focus = Focus::Sidebar;
                 if m == SidebarMode::History {
                     self.load_history();
                 }
             }
-            Hit::SidebarArea => self.focus = Focus::Sidebar,
             Hit::TreeRow(i) => {
-                self.focus = Focus::Sidebar;
-                self.tree.selected = i;
-                // A click on a pinned folder scrolls the tree to it.
-                self.tree.follow = true;
-                let row = self.tree.rows.get(i).cloned();
-                if let Some(row) = row {
-                    // Click on the folder arrow toggles, double-click opens requests.
+                // A click on the arrow of a folder folds it, a double click
+                // opens a request.
+                if let Some(row) = self.tree.rows.get(i).cloned() {
                     let arrow_x = rect.x + (row.depth as u16) * 2;
                     if row.is_folder() && (double || x <= arrow_x + 1) {
                         self.tree.toggle(&row.rel);
@@ -288,13 +296,7 @@ impl App {
                     });
                 }
             }
-            Hit::TreeFilter => {
-                self.focus = Focus::Filter;
-                self.sidebar_mode = SidebarMode::Tree;
-            }
             Hit::HistoryRow(i) => {
-                self.focus = Focus::Sidebar;
-                self.history_sel = i;
                 if double {
                     self.open_history(i, false);
                 }
@@ -302,11 +304,6 @@ impl App {
             Hit::RecentRow(i) => self.open_history(i, false),
             Hit::FavoriteRow(rel) => self.open_request(&rel),
             Hit::Bar(p) => {
-                // The stop button (3) of an open stream is mouse-only: it stays
-                // out of the keyboard focus cycle (ctrl+w x cancels).
-                if p != 3 {
-                    self.focus = Focus::Bar(p);
-                }
                 let kind = self.tab().map(|t| t.ed.kind);
                 match (kind, p) {
                     (Some(_), 2) => self.press_send_button(),
@@ -322,13 +319,10 @@ impl App {
                     // The tool chip: a click places the caret (part 1 does the
                     // same for the server input); the ▾ area opens the list.
                     (Some(Kind::Mcp), 0) => {
-                        let (rx, ry) = (x.saturating_sub(rect.x), y.saturating_sub(rect.y));
                         if rx + 3 >= rect.width {
                             self.load_mcp_tools(true);
                         } else {
-                            if let Some(e) = self.focused_text() {
-                                e.click(rx, ry, shift);
-                            }
+                            self.click_text(rx, ry, shift);
                             self.drag = Some(Drag::Text {
                                 field: None,
                                 bar: true,
@@ -337,10 +331,7 @@ impl App {
                     }
                     // The endpoint input of every kind: place the caret.
                     (Some(_), 1) => {
-                        let (rx, ry) = (x.saturating_sub(rect.x), y.saturating_sub(rect.y));
-                        if let Some(e) = self.focused_text() {
-                            e.click(rx, ry, shift);
-                        }
+                        self.click_text(rx, ry, shift);
                         self.drag = Some(Drag::Text {
                             field: None,
                             bar: true,
@@ -349,146 +340,81 @@ impl App {
                     _ => {}
                 }
             }
-            Hit::ReqTab(i) => {
-                self.focus = Focus::ReqTabs;
-                if let Some(t) = self.tab_mut() {
-                    t.req_tab = i;
-                    t.field = 0;
-                }
-            }
-            Hit::ReqField(i) => {
-                self.focus = Focus::ReqBody;
-                if let Some(t) = self.tab_mut() {
-                    t.field = i;
-                    if let Some(f) = t.current_field() {
-                        if f.is_toggle() {
-                            t.ed.cycle(f, 1);
-                        } else if f.is_choice() {
-                            self.open_choice_picker(f);
-                            return;
-                        }
+            Hit::ReqField(_) => {
+                if let Some(t) = self.tab_mut()
+                    && let Some(f) = t.current_field()
+                {
+                    if f.is_toggle() {
+                        t.ed.cycle(f, 1);
+                    } else if f.is_choice() {
+                        self.open_choice_picker(f);
+                        return;
                     }
                 }
                 self.changed();
             }
-            Hit::JsonError { line, col } => {
+            Hit::ChoiceOption { index, .. } => {
                 if let Some(t) = self.tab_mut()
-                    && let Some(i) = t.fields().iter().position(|f| f.is_multiline())
+                    && let Some(f) = t.current_field()
                 {
-                    t.field = i;
-                    if let Some(f) = t.current_field()
-                        && let Some(e) = t.ed.text_mut(f)
-                    {
-                        e.move_to(Pos { row: line, col });
-                    }
-                    self.focus = Focus::ReqBody;
-                }
-            }
-            Hit::ChoiceOption { field, index } => {
-                self.focus = Focus::ReqBody;
-                if let Some(t) = self.tab_mut() {
-                    t.field = field;
-                    if let Some(f) = t.current_field() {
-                        t.ed.set_choice(f, index);
-                    }
+                    t.ed.set_choice(f, index);
                 }
                 self.changed();
             }
             Hit::TextArea { field } => {
-                self.focus = Focus::ReqBody;
-                let (rx, ry) = (x.saturating_sub(rect.x), y.saturating_sub(rect.y));
-                if let Some(t) = self.tab_mut() {
-                    t.field = field;
-                    if let Some(f) = t.current_field()
-                        && let Some(e) = t.ed.text_mut(f)
-                    {
-                        e.click(rx, ry, shift);
-                    }
-                }
+                self.click_text(rx, ry, shift);
                 self.drag = Some(Drag::Text {
                     field: Some(field),
                     bar: false,
                 });
             }
-            Hit::TableCell { field, row, col } => {
-                self.focus = Focus::ReqBody;
-                let (rx, ry) = (x.saturating_sub(rect.x), y.saturating_sub(rect.y));
+            Hit::TableCell { .. } => {
                 let mut changed = false;
-                if let Some(t) = self.tab_mut() {
-                    t.field = field;
-                    if let Some(f) = t.current_field()
-                        && let Some(tb) = t.ed.table_mut(f)
-                    {
-                        tb.select(row, col);
-                        if tb.editing_text() {
-                            // Clicking the trailing "add" row creates it.
-                            tb.ensure_row();
-                            if let Some(e) = tb.editor_mut() {
-                                e.click(rx, ry, false);
-                            }
-                        } else {
-                            changed = tb.activate(1);
+                if let Some(t) = self.tab_mut()
+                    && let Some(f) = t.current_field()
+                    && let Some(tb) = t.ed.table_mut(f)
+                {
+                    if tb.editing_text() {
+                        // Clicking the trailing "add" row creates it.
+                        tb.ensure_row();
+                        if let Some(e) = tb.editor_mut() {
+                            e.click(rx, ry, false);
                         }
+                    } else {
+                        changed = tb.activate(1);
                     }
                 }
                 if changed {
                     self.changed();
                 }
             }
-            Hit::TableToggle { field, row } => {
-                if let Some(t) = self.tab_mut() {
-                    t.field = field;
-                    if let Some(f) = t.current_field()
-                        && let Some(tb) = t.ed.table_mut(f)
-                    {
-                        tb.select(row, 0);
-                        tb.toggle_row();
-                    }
+            Hit::TableToggle { .. } => {
+                if let Some(t) = self.tab_mut()
+                    && let Some(f) = t.current_field()
+                    && let Some(tb) = t.ed.table_mut(f)
+                {
+                    tb.toggle_row();
                 }
-                self.focus = Focus::ReqBody;
                 self.changed();
             }
-            Hit::TableDelete { field, row } => {
-                if let Some(t) = self.tab_mut() {
-                    t.field = field;
-                    if let Some(f) = t.current_field()
-                        && let Some(tb) = t.ed.table_mut(f)
-                    {
-                        tb.select(row, 0);
-                        tb.delete_row();
-                    }
+            Hit::TableDelete { .. } => {
+                if let Some(t) = self.tab_mut()
+                    && let Some(f) = t.current_field()
+                    && let Some(tb) = t.ed.table_mut(f)
+                {
+                    tb.delete_row();
                 }
-                self.focus = Focus::ReqBody;
                 self.changed();
-            }
-            Hit::RespTab(i) => {
-                self.focus = Focus::RespTabs;
-                if let Some(t) = self.tab_mut() {
-                    t.resp_tab = i;
-                }
             }
             Hit::RespView => {
-                self.focus = Focus::RespBody;
-                let ry = y.saturating_sub(rect.y);
-                let gutter_click = x < rect.x + 2;
-                self.with_viewer(|v| {
-                    v.click(ry);
-                    if gutter_click || double {
+                // A click on the gutter, or a double click, folds.
+                if x < rect.x + 2 || double {
+                    self.with_viewer(|v| {
                         v.toggle_fold();
-                    }
-                });
-            }
-            Hit::RespQuery => self.focus = Focus::RespQuery,
-            Hit::StreamMsg(i) => {
-                self.focus = Focus::RespBody;
-                if let Some(r) = self.tab_mut().and_then(|t| t.response.as_mut()) {
-                    r.set_message(i);
+                    });
                 }
             }
-            Hit::ViewMode(m) => {
-                self.focus = Focus::RespBody;
-                self.set_view(m);
-            }
+            Hit::ViewMode(m) => self.set_view(m),
             Hit::RespAction(a) => match a {
                 RespAction::Copy => self.copy_body(),
                 RespAction::Save => self.prompt_save_body(),
@@ -501,9 +427,179 @@ impl App {
             },
             Hit::SidebarBorder => self.drag = Some(Drag::Sidebar),
             Hit::SplitBorder => self.drag = Some(Drag::Split),
-            Hit::Overlay(_) => {}
-            // Handled at the top of `click`, before the panes.
-            Hit::CompleteItem(_) | Hit::Menu(_) => {}
+            // Pointed at above, handled before the panes, or nothing to act on.
+            Hit::SidebarArea
+            | Hit::TreeFilter
+            | Hit::ReqTab(_)
+            | Hit::JsonError { .. }
+            | Hit::RespTab(_)
+            | Hit::RespQuery
+            | Hit::StreamMsg(_)
+            | Hit::Overlay(_)
+            | Hit::CompleteItem(_)
+            | Hit::Menu(_) => {}
+        }
+    }
+
+    /// The right button: it focuses the pane or the row under the pointer as a
+    /// click does, without acting, then opens the commands of that pane in a
+    /// menu at the pointer. Over a dialog, the menu lists the commands of the
+    /// dialog. Outside a pane, or on a dialog without commands, it opens the
+    /// palette or does nothing.
+    pub(super) fn on_right_click(&mut self, x: u16, y: u16) {
+        self.clear_transient_status();
+        self.pending.clear();
+        self.complete = None;
+        if self.menu.is_some() {
+            match self.hit_at(x, y).map(|(_, h)| h) {
+                Some(Hit::Menu(Some(a))) => return self.choose_menu(a),
+                Some(Hit::Menu(None)) => return,
+                _ => self.menu = None,
+            }
+        }
+        if self.overlay.is_some() {
+            self.open_dialog_menu((x, y));
+            return;
+        }
+        let Some((rect, hit)) = self.hit_at(x, y) else {
+            self.open_palette("");
+            return;
+        };
+        let (rx, ry) = (x.saturating_sub(rect.x), y.saturating_sub(rect.y));
+        // The caret goes to the pointer in the texts of the request, in the
+        // endpoint input and in the tool chip of the strip.
+        let mcp_chip =
+            matches!(hit, Hit::Bar(0)) && self.tab().is_some_and(|t| t.ed.kind == Kind::Mcp);
+        let text =
+            matches!(hit, Hit::TextArea { .. } | Hit::Bar(1)) || (mcp_chip && rx + 3 < rect.width);
+        if !self.point_at(&hit, ry) {
+            self.open_palette("");
+            return;
+        }
+        if text {
+            self.place_caret(rx, ry);
+        }
+        if !self.open_pane_menu((x, y)) {
+            self.open_palette("");
+        }
+    }
+
+    /// Points at what a click points at, without acting: it focuses the pane,
+    /// selects the row, the tab or the cell, and moves the cursor of the
+    /// response viewer. The caret of a text does not move. Returns false for
+    /// a hit that is not a pane with commands.
+    fn point_at(&mut self, hit: &Hit, ry: u16) -> bool {
+        match hit {
+            Hit::SidebarArea | Hit::SidebarMode(_) => self.focus = Focus::Sidebar,
+            Hit::TreeRow(i) => {
+                self.focus = Focus::Sidebar;
+                self.tree.selected = *i;
+                // A click on a pinned folder scrolls the tree to it.
+                self.tree.follow = true;
+            }
+            Hit::TreeFilter => {
+                self.focus = Focus::Filter;
+                self.sidebar_mode = SidebarMode::Tree;
+            }
+            Hit::HistoryRow(i) => {
+                self.focus = Focus::Sidebar;
+                self.history_sel = *i;
+            }
+            Hit::Bar(p) => {
+                // The stop button (3) is mouse-only: it stays out of the
+                // keyboard focus cycle (ctrl+w x cancels), and its menu is that
+                // of the strip.
+                self.focus = Focus::Bar((*p).min(2));
+            }
+            Hit::ReqTab(i) => {
+                self.focus = Focus::ReqTabs;
+                if let Some(t) = self.tab_mut() {
+                    t.req_tab = *i;
+                    t.field = 0;
+                }
+            }
+            Hit::ReqField(i) | Hit::ChoiceOption { field: i, .. } => {
+                self.focus = Focus::ReqBody;
+                if let Some(t) = self.tab_mut() {
+                    t.field = *i;
+                }
+            }
+            Hit::JsonError { line, col } => {
+                if let Some(t) = self.tab_mut()
+                    && let Some(i) = t.fields().iter().position(|f| f.is_multiline())
+                {
+                    t.field = i;
+                    if let Some(f) = t.current_field()
+                        && let Some(e) = t.ed.text_mut(f)
+                    {
+                        e.move_to(Pos {
+                            row: *line,
+                            col: *col,
+                        });
+                    }
+                    self.focus = Focus::ReqBody;
+                }
+            }
+            Hit::TextArea { field } => {
+                self.focus = Focus::ReqBody;
+                if let Some(t) = self.tab_mut() {
+                    t.field = *field;
+                }
+            }
+            Hit::TableCell { field, row, col } => self.select_cell(*field, *row, *col),
+            Hit::TableToggle { field, row } | Hit::TableDelete { field, row } => {
+                self.select_cell(*field, *row, 0);
+            }
+            Hit::RespTab(i) => {
+                self.focus = Focus::RespTabs;
+                if let Some(t) = self.tab_mut() {
+                    t.resp_tab = *i;
+                }
+            }
+            Hit::RespView => {
+                self.focus = Focus::RespBody;
+                self.with_viewer(|v| v.click(ry));
+            }
+            Hit::RespQuery => self.focus = Focus::RespQuery,
+            Hit::StreamMsg(i) => {
+                self.focus = Focus::RespBody;
+                if let Some(r) = self.tab_mut().and_then(|t| t.response.as_mut()) {
+                    r.set_message(*i);
+                }
+            }
+            Hit::ViewMode(_) | Hit::RespAction(_) => self.focus = Focus::RespBody,
+            _ => return false,
+        }
+        true
+    }
+
+    /// Puts the caret of the focused text at a left click.
+    fn click_text(&mut self, rx: u16, ry: u16, shift: bool) {
+        if let Some(e) = self.focused_text() {
+            e.click(rx, ry, shift);
+        }
+    }
+
+    /// Puts the caret of the focused text at the click, unless the text has a
+    /// selection: the right button keeps it.
+    fn place_caret(&mut self, rx: u16, ry: u16) {
+        if let Some(e) = self.focused_text()
+            && e.selection().is_none()
+        {
+            e.click(rx, ry, false);
+        }
+    }
+
+    /// Focuses a table field and selects a cell, without activating it.
+    fn select_cell(&mut self, field: usize, row: usize, col: usize) {
+        self.focus = Focus::ReqBody;
+        if let Some(t) = self.tab_mut() {
+            t.field = field;
+            if let Some(f) = t.current_field()
+                && let Some(tb) = t.ed.table_mut(f)
+            {
+                tb.select(row, col);
+            }
         }
     }
 

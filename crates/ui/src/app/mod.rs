@@ -48,6 +48,7 @@ mod import_export;
 mod ingest;
 mod keys;
 mod mcp;
+mod menu;
 mod mouse;
 mod mqtt;
 mod overlay_keys;
@@ -163,8 +164,31 @@ pub enum Hit {
     Overlay(OverlayHit),
     /// A row of the completion popup.
     CompleteItem(usize),
-    /// A key of the Ctrl+W menu, or (`None`) the rest of its box.
+    /// A key of the Ctrl+W menu or a row of the context menu, or (`None`) the
+    /// rest of its box.
     Menu(Option<crate::keymap::Action>),
+}
+
+/// A row of the menu of the right button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuRow {
+    /// The title of a group of the global commands.
+    Group(&'static str),
+    /// A command with the label of its row.
+    Command(Action, &'static str),
+}
+
+/// The menu of the right button: the commands of the pane or of the dialog
+/// under the pointer, listed at the pointer. `ctx` is the keymap context of
+/// the rows; `Ctx::Dialog` marks the menu of a dialog. `sel` is the index in
+/// `rows` of the selected command.
+#[derive(Debug, Clone)]
+pub struct ContextMenu {
+    pub at: (u16, u16),
+    pub ctx: Ctx,
+    pub title: String,
+    pub rows: Vec<MenuRow>,
+    pub sel: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -461,6 +485,8 @@ pub struct App {
     pub clipboard: Clipboard,
     pub pending: Vec<Chord>,
     pub overlay: Option<Overlay>,
+    /// The menu of the right button; not an overlay: it does not dim or block.
+    pub menu: Option<ContextMenu>,
     /// Inline completion popup; not an overlay: it does not dim or block.
     pub complete: Option<crate::complete::Completion>,
     pub status: Option<(String, StatusKind, Instant)>,
@@ -628,6 +654,7 @@ impl App {
             clipboard: Clipboard::default(),
             pending: Vec::new(),
             overlay: None,
+            menu: None,
             status: None,
             jq_debounce: crate::tab::JQ_DEBOUNCE,
             home: std::env::var_os("HOME").map(PathBuf::from),

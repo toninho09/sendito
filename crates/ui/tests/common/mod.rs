@@ -11,8 +11,10 @@ use crossterm::event::{
 };
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::layout::Rect;
 use sendito_store::env::MemoryKeychain;
 use sendito_ui::App;
+use sendito_ui::app::Hit;
 use sendito_ui::runner::Project;
 
 /// `unwrap` for test helpers (the workspace denies `unwrap_used`).
@@ -213,11 +215,16 @@ impl Harness {
     }
 
     pub fn click(&mut self, x: u16, y: u16) {
+        self.press(MouseButton::Left, x, y);
+    }
+
+    pub fn right_click(&mut self, x: u16, y: u16) {
+        self.press(MouseButton::Right, x, y);
+    }
+
+    fn press(&mut self, button: MouseButton, x: u16, y: u16) {
         self.draw();
-        for kind in [
-            MouseEventKind::Down(MouseButton::Left),
-            MouseEventKind::Up(MouseButton::Left),
-        ] {
+        for kind in [MouseEventKind::Down(button), MouseEventKind::Up(button)] {
             self.app.on_event(Event::Mouse(MouseEvent {
                 kind,
                 column: x,
@@ -231,6 +238,22 @@ impl Harness {
     pub fn double_click(&mut self, x: u16, y: u16) {
         self.click(x, y);
         self.click(x, y);
+    }
+
+    /// The screen rect of the last hit that matches, after a draw.
+    pub fn hit_rect(&mut self, matches: impl Fn(&Hit) -> bool) -> Rect {
+        self.hit_opt(matches).must()
+    }
+
+    /// The last hit that `matches` accepts, or `None` when the screen has none.
+    pub fn hit_opt(&mut self, matches: impl Fn(&Hit) -> bool) -> Option<Rect> {
+        self.draw();
+        self.app
+            .hits
+            .iter()
+            .rev()
+            .find(|(_, hit)| matches(hit))
+            .map(|(r, _)| *r)
     }
 
     pub fn drag(&mut self, from: (u16, u16), to: (u16, u16)) {

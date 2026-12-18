@@ -34,6 +34,8 @@ enum Area {
     Response,
     /// The topmost dialog.
     Dialog,
+    /// The menu of the right button.
+    Menu,
     /// The rows under the panes.
     Footer,
 }
@@ -53,6 +55,14 @@ fn area_rect(h: &Harness, area: Area) -> Rect {
             .iter()
             .rev()
             .find(|(_, hit)| *hit == Hit::Overlay(OverlayHit::Dialog))
+            .map(|(r, _)| *r)
+            .must(),
+        Area::Menu => h
+            .app
+            .hits
+            .iter()
+            .rev()
+            .find(|(_, hit)| *hit == Hit::Menu(None))
             .map(|(r, _)| *r)
             .must(),
         Area::Footer => {
@@ -808,5 +818,21 @@ fn run_tab() {
         }
         h.app.status = None;
         snap_in(Area::Main, "run_tab", h);
+    });
+}
+
+/// The menu of the right button: on a tree row, then on the request strip.
+#[test]
+fn context_menu() {
+    each(|h| {
+        h.key("ctrl+w h down enter");
+        let (x, y) = h.find("list users").must();
+        h.right_click(x + 1, y);
+        snap_in(Area::Menu, "context_menu_tree", h);
+        h.key("esc");
+        open(h, "list users");
+        let send = h.hit_rect(|hit| matches!(hit, Hit::Bar(2)));
+        h.right_click(send.x + 1, send.y);
+        snap_in(Area::Menu, "context_menu_request", h);
     });
 }

@@ -12,6 +12,7 @@ mod complete;
 mod dialog;
 mod editor;
 mod kit;
+mod menu;
 mod overlay;
 mod request;
 mod response;
@@ -25,6 +26,7 @@ use chrome::*;
 use complete::*;
 
 use kit::*;
+use menu::*;
 use overlay::*;
 use request::*;
 use response::*;
@@ -125,6 +127,8 @@ pub fn draw(app: &mut App, f: &mut Frame) {
     if app.overlay.is_some() {
         cursor = draw_overlay(app, buf, area, &theme);
     }
+    // Over the panes and over a dialog.
+    draw_context_menu(app, buf, body, &theme);
     if let Some((x, y)) = cursor {
         f.set_cursor_position((x, y));
     }

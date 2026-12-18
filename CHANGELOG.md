@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Terminal UI
+
+* A right click opens a menu at the pointer with the commands of the pane or
+  the dialog under it, each with its key: the commands of the pane first, then
+  the global ones by `Ctrl+W` group, under the title of the group. The menu
+  lists only the commands that apply where it opens, skips the titles with
+  `↑` `↓`, and scrolls when it is longer than its box. The right click focuses
+  and selects as a click does, without acting. `Enter` runs, `Esc` or a click
+  outside closes; outside a pane, the right click opens the palette.
+* The key hints and the `Ctrl+W` box list only the commands that apply now,
+  as that menu does: no `save` for a clean request, no `cancel` when nothing
+  runs, so the next hint moves up.
+* In the menu of the tree, `n new request here` creates the file in the
+  selected folder; the global `new HTTP`, `new gRPC`, ... open an unsaved tab.
+
 ## 0.4.0 — 2026-11-27
 
 ### MCP server for agents
