@@ -4,6 +4,13 @@
 
 ### Quality-of-life
 
+* Hoppscotch collections import: an exported collection document (one
+  collection, a list, or the `v`-numbered export) becomes requests, nested
+  folders, descriptions, saved examples and basic/bearer/API-key auth, and
+  an exported environment file becomes a selectable environment.
+  `<<var>>` templates become `{{var}}` templates. GraphQL requests, requests
+  without an endpoint, binary bodies, file parts and other auth kinds are
+  listed under "not imported" with the reason.
 * Thunder Client collections import: a `thunder-tests/` directory, a
   `thunderCollection.json` file or an exported document becomes requests,
   folders, descriptions and basic/bearer/API-key auth; the sibling

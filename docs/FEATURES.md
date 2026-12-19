@@ -24,7 +24,7 @@ requests as plain TOML files that you can version in git.
 | Folder settings (inherited headers, auth, variables, scripts) | yes | `run`, exports | [Folder settings](#folder-settings) |
 | Saved example responses | yes | — | [Saved examples](#saved-examples) |
 | Descriptions (Markdown, per request and folder) | yes | — | [Descriptions](#descriptions) |
-| Import (Postman / Insomnia / Bruno / Thunder Client / Yaak / OpenAPI / `.http` / HAR / curl) | yes | `sendito import` | [Import and export](#import-and-export) |
+| Import (Postman / Insomnia / Bruno / Thunder Client / Yaak / Hoppscotch / OpenAPI / `.http` / HAR / curl) | yes | `sendito import` | [Import and export](#import-and-export) |
 | Export (curl / `.http` / code / HAR) | yes | `sendito curl`, `sendito http`, `sendito code`, `sendito har` | [Import and export](#import-and-export) |
 | History | yes | `run` records it | [Storage](#storage) |
 | Response diff (previous, example, history) | yes | — | [HTTP](#http) |
@@ -900,6 +900,15 @@ collection):
   the workspace environment fills the collection variables. Other requests
   (gRPC, WebSocket), binary bodies and other auth kinds are **reported**, not
   converted. Yaak `${[ ... ]}` templates are kept as they are.
+* **Hoppscotch** — an exported collection document (one collection, a list,
+  or the `v`-numbered export object) and the exported environments, each a
+  separate file. Folders, supported HTTP requests, descriptions, auth
+  (basic, bearer, API key), the body kinds JSON, form URL-encoded and
+  multipart, and the saved examples join the collection; the collection
+  variables fill the collection variables. GraphQL requests, requests
+  without an endpoint, binary bodies, file parts and other auth kinds are
+  **reported**, not converted. `<<var>>` templates become `{{var}}`
+  templates.
 * **OpenAPI 3.0 / 3.1 and Swagger 2.0** (JSON, or YAML with `.yaml`/`.yml`) —
   one request per operation, one folder per first tag, `{{baseUrl}}` from the
   first server (each server also becomes an environment when there are

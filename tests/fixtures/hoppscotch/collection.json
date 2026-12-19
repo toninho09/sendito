@@ -1,0 +1,61 @@
+[
+  {
+    "v": 12,
+    "name": "Hopp demo",
+    "description": "A Hoppscotch export",
+    "auth": { "authType": "bearer", "token": "<<token>>", "authActive": true },
+    "variables": [
+      { "key": "base_url", "initialValue": "http://localhost", "currentValue": "http://localhost:3000", "secret": false }
+    ],
+    "folders": [
+      {
+        "v": 12,
+        "name": "Users",
+        "folders": [],
+        "requests": [
+          {
+            "v": "17",
+            "name": "List users",
+            "method": "get",
+            "endpoint": "<<base_url>>/users",
+            "params": [
+              { "key": "page", "value": "1", "active": true },
+              { "key": "draft", "value": "1", "active": false }
+            ],
+            "headers": [
+              { "key": "Accept", "value": "application/json", "active": true }
+            ],
+            "auth": { "authType": "inherit", "authActive": true },
+            "body": { "contentType": null, "body": null }
+          },
+          {
+            "v": "17",
+            "name": "Create user",
+            "method": "POST",
+            "endpoint": "<<base_url>>/users",
+            "params": [],
+            "headers": [],
+            "auth": { "authType": "none", "authActive": true },
+            "body": { "contentType": "application/json", "body": "{\"name\": \"<<name>>\"}" },
+            "preRequestScript": "",
+            "testScript": "pw.expect(1).toBe(1)",
+            "requestVariables": [{ "key": "name", "value": "Ada" }],
+            "responses": {}
+          }
+        ]
+      }
+    ],
+    "requests": [
+      {
+        "v": "17",
+        "name": "Login",
+        "method": "GET",
+        "endpoint": "<<base_url>>/login",
+        "params": [],
+        "headers": [],
+        "auth": { "authType": "basic", "username": "user", "password": "pass", "authActive": true },
+        "body": { "contentType": null, "body": null }
+      }
+    ]
+  }
+]

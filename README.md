@@ -68,7 +68,7 @@ plain TOML files you can version in git.
   can list, read, send and write requests. Secret values are not shown to it.
   → [Agents](docs/FEATURES.md#agents)
 * **History**, **Postman / Bruno / Insomnia / Thunder Client / Yaak /
-  OpenAPI / `.http` import**,
+  Hoppscotch / OpenAPI / `.http` import**,
   **curl import/export**, `.http` export, session restore, seven themes plus
   your own, optional Nerd Font icons, and a key map you can change.
   → [Import and export](docs/FEATURES.md#import-and-export) ·

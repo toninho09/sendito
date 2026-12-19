@@ -237,6 +237,7 @@ Tests: corpus cookie cases, `tests/integration.rs` (secret hygiene),
 | OpenAPI 3.x and Swagger 2.0 import | `crates/import/src/openapi.rs::import` | YAML read by `crates/import/src/lib.rs::import_path`; bodies from `crates/core/src/json_schema.rs::sample` |
 | HAR import | `crates/import/src/har.rs::import` | Read by `crates/import/src/lib.rs::import_json` (`log.entries`) |
 | Thunder Client collection | `crates/import/src/thunder_client.rs::import` | The `thunderCollection.json` array, the export document and `thunderEnvironment.json` |
+| Hoppscotch collection | `crates/import/src/hoppscotch.rs::import_collection` | `v`-numbered document, `authType` auth, `body.contentType`; environments are separate exports (`import_environment`) |
 | Yaak workspace | `crates/import/src/yaak.rs::import_dir`, `import_export` | One resource per `*.yaml` file (`model:` tag), the export document (camelCase keys), `sort_priority` order |
 | Import/report dialogs in the UI | `crates/ui/src/overlay/mod.rs::{Import, Report}` | `crates/ui/src/app/import_export.rs` opens them |
 

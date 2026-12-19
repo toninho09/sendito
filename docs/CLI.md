@@ -523,7 +523,8 @@ only the protocol; warnings go to stderr. The server stops when stdin closes.
 Imports a Postman Collection v2.1 JSON, an Insomnia v4/v5 JSON export, a
 Bruno collection directory, a Thunder Client collection (a
 `thunder-tests/` directory, a `thunderCollection.json` file or an exported
-document), a Yaak workspace (a directory of synced `*.yaml` files or an
+document), a Hoppscotch collection (an exported collection or environment
+JSON file), a Yaak workspace (a directory of synced `*.yaml` files or an
 exported JSON document), an OpenAPI 3.x or Swagger 2.0 document (JSON, or
 YAML with a `.yaml`/`.yml` extension), a `.http`/`.rest` file (with the
 environments of the `http-client.env.json` next to it), or a HAR file.

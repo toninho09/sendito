@@ -4,6 +4,7 @@ pub mod bruno;
 pub mod codegen;
 pub mod curl;
 pub mod har;
+pub mod hoppscotch;
 pub mod http_file;
 pub mod insomnia;
 pub mod openapi;
@@ -79,6 +80,7 @@ pub enum ImportFormat {
     Har,
     ThunderClient,
     Yaak,
+    Hoppscotch,
 }
 
 impl ImportFormat {
@@ -93,6 +95,7 @@ impl ImportFormat {
             Self::Har => "HAR",
             Self::ThunderClient => "Thunder Client",
             Self::Yaak => "Yaak",
+            Self::Hoppscotch => "Hoppscotch",
         }
     }
 }
@@ -250,6 +253,12 @@ pub fn import_json(text: &str) -> Result<(ImportFormat, ImportResult), String> {
     }
     if yaak::is_yaak_export(&value) {
         return yaak::import_export(text).map(|r| (ImportFormat::Yaak, r));
+    }
+    if hoppscotch::is_environment(&value) {
+        return hoppscotch::import_environment(&value).map(|r| (ImportFormat::Hoppscotch, r));
+    }
+    if hoppscotch::is_collection(&value) {
+        return hoppscotch::import_collection(&value).map(|r| (ImportFormat::Hoppscotch, r));
     }
     if value.get("__export_format").is_some() {
         insomnia::import(text).map(|result| (ImportFormat::Insomnia, result))
