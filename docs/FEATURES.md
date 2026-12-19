@@ -817,8 +817,10 @@ switches between them; an empty script shows "(empty)".
   changed reloads in a tab without edits (its response stays); a tab with
   edits keeps them and the status line says that its file changed, once:
   `:revert` loads the file again (a dirty tab asks first) and `Ctrl+S`
-  overwrites it. A file that is gone is reported the same way; a file that
-  does not parse says why. A config change applies live (key bindings, vim
+  overwrites it. When several files change at once, one message lists the
+  count, the fix and up to three names (`a.http, b.http, c.http +2 more`). A
+  file that is gone is reported the same way; a file that does not parse
+  says why. A config change applies live (key bindings, vim
   mode, theme, collection name and ignore list); a new theme file appears
   in the theme list.
 * **Profiles** (`.sendito/profiles.jsonl`, gitignored): each normal response

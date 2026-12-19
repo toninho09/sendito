@@ -72,8 +72,9 @@
 * Sendito looks at the disk every 2 seconds. A request file written by
   another program reloads in a clean tab; a dirty tab keeps its edits and
   the status line says that its file changed (`:revert` loads the file
-  again, `Ctrl+S` overwrites it). A file that does not parse says why. A
-  config file or a theme written outside applies without a restart.
+  again, `Ctrl+S` overwrites it). A file that does not parse says why. When
+  several files change at once, one message lists them all. A config file
+  or a theme written outside applies without a restart.
 * `Ctrl+F` (or `/` in vim normal mode) finds and replaces in a multi-line
   editor: a bar under the editor with the match count, `Enter` / `Shift+Enter`
   for the next and previous match, `Alt+C` for the case, `Ctrl+R` for the

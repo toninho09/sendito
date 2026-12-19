@@ -3157,6 +3157,46 @@ fn flow_external_changes_reload() {
     );
 }
 
+/// Two dirty tabs whose files changed on disk: one status message lists
+/// both names after the count and the fix.
+#[test]
+fn flow_external_changes_lists_all_files() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "list users");
+    open(&mut h, "health");
+    assert_eq!(h.app.tabs.len(), 2);
+    // Dirty both tabs with a typed URL.
+    h.app.focus = sendito_ui::app::Focus::Bar(1);
+    h.key("ctrl+a");
+    h.type_text("{{base_url}}/edited2");
+    h.key("ctrl+w p");
+    h.app.focus = sendito_ui::app::Focus::Bar(1);
+    h.key("ctrl+a");
+    h.type_text("{{base_url}}/edited");
+    assert!(h.app.tabs.iter().all(|t| t.dirty()));
+    common::write(
+        h.dir.path(),
+        "Users/list users.toml",
+        "kind = \"http\"\nmethod = \"GET\"\nurl = \"{{base_url}}/users/7\"\n",
+    );
+    common::write(
+        h.dir.path(),
+        "health.toml",
+        "kind = \"http\"\nmethod = \"GET\"\nurl = \"{{base_url}}/status/201\"\n",
+    );
+    h.app.stamps.1 = std::time::Instant::now() - std::time::Duration::from_secs(3);
+    h.app.tick();
+    let status = h.app.status.as_ref().map(|s| s.0.clone());
+    assert_eq!(
+        status.as_deref(),
+        Some(
+            "2 files changed on disk: :revert loads the file, Ctrl+S overwrites — \
+             Users/list users.toml, health.toml"
+        )
+    );
+}
+
 /// `:revert` on a running request keeps the running handle, so the status
 /// and cancel still work and the response arrives.
 #[test]

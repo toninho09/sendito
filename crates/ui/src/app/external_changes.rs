@@ -25,6 +25,15 @@ pub(super) fn watch_stamps(project: &crate::runner::Project) -> sendito_store::w
     sendito_store::watch::now(&project.coll, &config, &project.theme_dirs)
 }
 
+/// The names for a status message: the first three, then `+N more`.
+fn name_list(names: &[String]) -> String {
+    let shown = names.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+    match names.len().checked_sub(3) {
+        Some(rest) if rest > 0 => format!("{shown} +{rest} more"),
+        _ => shown,
+    }
+}
+
 impl App {
     /// Reads again what changed on disk, at most every 2 seconds. Returns
     /// whether something was reloaded.
@@ -66,7 +75,9 @@ impl App {
     fn collection_changed(&mut self) {
         self.rescan();
         let mut notes: Vec<String> = Vec::new();
-        let mut warn: Option<String> = None;
+        let mut changed: Vec<String> = Vec::new();
+        let mut gone: Vec<String> = Vec::new();
+        let mut failed: Vec<String> = Vec::new();
         for i in 0..self.tabs.len() {
             let Some(rel) = self.tabs[i].path.clone() else {
                 continue;
@@ -85,33 +96,55 @@ impl App {
                     // until the tab is saved or loaded again.
                     if Some(&disk) != self.tabs[i].saved() && !self.tabs[i].external {
                         self.tabs[i].external = true;
-                        warn = Some(format!(
-                            "{rel} changed on disk: :revert loads the file, Ctrl+S overwrites"
-                        ));
+                        changed.push(rel);
                     }
                 }
                 Err(e) if !self.tabs[i].external => {
                     self.tabs[i].external = true;
-                    let gone = matches!(
+                    let is_gone = matches!(
                         &e,
                         sendito_store::StoreError::Io { source, .. }
                             if source.kind() == std::io::ErrorKind::NotFound
                     );
-                    warn = Some(if gone {
-                        format!("{rel} is gone from disk; Ctrl+S writes it again")
+                    if is_gone {
+                        gone.push(rel);
                     } else {
-                        format!(
+                        failed.push(format!(
                             "{rel} changed on disk and cannot be loaded: {e}; Ctrl+S overwrites it"
-                        )
-                    });
+                        ));
+                    }
                 }
                 Err(_) => {}
             }
         }
-        match (warn, notes.is_empty()) {
-            (Some(w), _) => self.set_status(w, StatusKind::Warn),
-            (None, false) => self.set_status(notes.join(", "), StatusKind::Info),
-            (None, true) => {}
+        let mut parts: Vec<String> = Vec::new();
+        if !changed.is_empty() {
+            let names = name_list(&changed);
+            parts.push(if changed.len() == 1 {
+                format!("{names} changed on disk: :revert loads the file, Ctrl+S overwrites")
+            } else {
+                format!(
+                    "{} files changed on disk: :revert loads the file, Ctrl+S overwrites — {names}",
+                    changed.len()
+                )
+            });
+        }
+        if !gone.is_empty() {
+            let names = name_list(&gone);
+            let count = if gone.len() == 1 {
+                "1 file".to_string()
+            } else {
+                format!("{} files", gone.len())
+            };
+            parts.push(format!(
+                "{count} gone from disk: Ctrl+S writes it again — {names}"
+            ));
+        }
+        parts.extend(failed);
+        if !parts.is_empty() {
+            self.set_status(parts.join("; "), StatusKind::Warn);
+        } else if !notes.is_empty() {
+            self.set_status(notes.join(", "), StatusKind::Info);
         }
     }
 
