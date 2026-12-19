@@ -149,12 +149,22 @@ pub fn to_2020_12(v: &mut Value) {
             let nullable = matches!(map.get("nullable"), Some(Value::Bool(true)));
             if map.contains_key("nullable") {
                 map.remove("nullable");
-                if nullable && let Some(Value::String(t)) = map.get("type") {
-                    let t = t.clone();
-                    map.insert(
-                        "type".into(),
-                        Value::Array(vec![Value::String(t), Value::String("null".into())]),
-                    );
+                if nullable && let Some(t) = map.get("type").cloned() {
+                    let types = match t {
+                        Value::String(t) => vec![Value::String(t), Value::String("null".into())],
+                        // A list of types gains `null` once.
+                        Value::Array(mut types) => {
+                            let null = Value::String("null".into());
+                            if !types.contains(&null) {
+                                types.push(null);
+                            }
+                            types
+                        }
+                        _ => Vec::new(),
+                    };
+                    if !types.is_empty() {
+                        map.insert("type".into(), Value::Array(types));
+                    }
                 }
             }
             for (keyword, base) in [
@@ -227,6 +237,16 @@ mod tests {
         let mut v = serde_json::json!({"enum": ["a", null], "nullable": true});
         to_2020_12(&mut v);
         assert_eq!(v, serde_json::json!({"enum": ["a", null]}));
+    }
+
+    #[test]
+    fn nullable_adds_null_to_a_list_of_types() {
+        let mut v = serde_json::json!({"type": ["string", "integer"], "nullable": true});
+        to_2020_12(&mut v);
+        assert_eq!(v["type"], serde_json::json!(["string", "integer", "null"]));
+        let mut v = serde_json::json!({"type": ["string", "null"], "nullable": true});
+        to_2020_12(&mut v);
+        assert_eq!(v["type"], serde_json::json!(["string", "null"]));
     }
 
     #[test]
