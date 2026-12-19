@@ -297,8 +297,13 @@ impl Viewer {
         self.row(self.cursor).0
     }
 
+    /// The doc line that the visible row `v` shows; `None` past the end.
+    pub fn line_of_row(&self, v: usize) -> Option<usize> {
+        (v < self.row_count()).then(|| self.row(v).0)
+    }
+
     /// The first visible row that shows the doc line `line`.
-    pub fn row_of_line(&self, line: usize) -> usize {
+    fn row_of_line(&self, line: usize) -> usize {
         match &self.rows {
             Some(r) => r
                 .iter()

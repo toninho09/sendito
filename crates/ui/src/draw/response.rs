@@ -319,7 +319,11 @@ pub(super) fn draw_response(app: &mut App, buf: &mut Buffer, area: Rect, theme: 
                 resp_hit = vr;
                 v.render(vr, buf, theme, app.focus == Focus::RespBody);
                 // A Lua script error line in the view points at its editor.
-                for i in 0..v.doc.line_count(v.mode) {
+                // Only the rows on screen are read: the document can be large.
+                for rel in 0..vr.height as usize {
+                    let Some(i) = v.line_of_row(v.scroll + rel) else {
+                        break;
+                    };
                     let text = v.doc.line(v.mode, i);
                     if !text.contains(" script:") {
                         continue;
@@ -327,19 +331,14 @@ pub(super) fn draw_response(app: &mut App, buf: &mut Buffer, area: Rect, theme: 
                     let Some((origin, section, line)) = script_error_line(&text) else {
                         continue;
                     };
-                    let Some(rel) = v.row_of_line(i).checked_sub(v.scroll) else {
-                        continue;
-                    };
-                    if rel < vr.height as usize {
-                        script_hits.push((
-                            Rect::new(vr.x, vr.y + rel as u16, vr.width, 1),
-                            Hit::ScriptError {
-                                origin: origin.to_owned(),
-                                section,
-                                line,
-                            },
-                        ));
-                    }
+                    script_hits.push((
+                        Rect::new(vr.x, vr.y + rel as u16, vr.width, 1),
+                        Hit::ScriptError {
+                            origin: origin.to_owned(),
+                            section,
+                            line,
+                        },
+                    ));
                 }
                 scrollbar(
                     buf,
