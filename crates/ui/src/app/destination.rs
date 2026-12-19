@@ -12,6 +12,15 @@ use sendito_core::model::{
 use sendito_core::vars::Scope;
 use sendito_store::config::McpServer;
 
+/// A send that waits for the answer of the destination dialog: its scope
+/// is ready, so the answer continues the same send. A new send would ask
+/// the `$prompt` questions again and lose the previous response.
+pub(super) struct HeldSend {
+    scope: Scope,
+    errors: Vec<String>,
+    then: ScopeThen,
+}
+
 impl App {
     /// The destination of a resolved request, with the MCP servers of the
     /// collection config.
@@ -66,43 +75,83 @@ impl App {
     }
 
     /// Asks before the first send to a destination that is not in the trust
-    /// list. `req` carries the resolved destination fields (see
-    /// [`destination_request`]). Returns `false` when the dialog opened; the
-    /// caller stops. A destination with an unresolved variable is not a
-    /// place: the "Send anyway" dialog handles that case.
-    pub(super) fn gate_destination(&mut self, tab: u64, req: &Request) -> bool {
-        if !self.project.config.ui.confirm_destination {
-            return true;
-        }
-        let Some(dest) = self.destination_of(req) else {
-            return true;
+    /// list. Returns the send to start, or `None` when the send stops or
+    /// waits for the answer: the dialog holds the send in `held_send`.
+    pub(super) fn gate_destination(
+        &mut self,
+        then: ScopeThen,
+        scope: Scope,
+        errors: Vec<String>,
+    ) -> Option<(Scope, Vec<String>, ScopeThen)> {
+        let Some((tab, dest, resolved)) = self.untrusted_destination(&then, &scope) else {
+            return Some((scope, errors, then));
         };
-        if dest.id.contains("{{") || self.destination_trusted(&dest.id) {
-            return true;
-        }
-        // The scope task of the send ends here: the ask replaces it. A send
-        // of another tab, or one behind a dialog the user works in, does not
-        // get a dialog: it does not go out and the status says so.
+        // A send of another tab, or one behind a dialog the user works in,
+        // does not get a dialog: it does not go out and the status says so.
         let active = self.tab().is_some_and(|t| t.id == tab);
-        if let Some(t) = self.tab_by_id(tab) {
-            t.running = None;
-            t.watch = None;
-            if t.response
-                .as_ref()
-                .is_some_and(|r| r.summary.status.is_empty())
-            {
-                t.response = None;
-            }
-        }
         if !active || self.overlay.is_some() {
+            self.stop_send(tab);
             self.set_status(
                 "not sent: the destination is not in the trust list yet",
                 StatusKind::Error,
             );
-            return false;
+            return None;
         }
-        self.overlay = Some(Overlay::Confirm(self.destination_dialog(req, &dest, None)));
-        false
+        // The send waits with its scope ready. A watch stops: its repeats
+        // would ask again while the dialog is open.
+        if let Some(t) = self.tab_by_id(tab) {
+            t.watch = None;
+        }
+        let dialog = self.destination_dialog(&resolved, &dest, None);
+        self.held_send = Some(HeldSend {
+            scope,
+            errors,
+            then,
+        });
+        self.confirm_send(dialog);
+        None
+    }
+
+    /// The destination of the send when the gate is on and the destination
+    /// is not in the trust list: the tab, the destination and the request
+    /// with its destination fields resolved (see [`destination_request`]).
+    /// A destination with an unresolved variable is not a place: the "Send
+    /// anyway" dialog handles that case.
+    fn untrusted_destination(
+        &self,
+        then: &ScopeThen,
+        scope: &Scope,
+    ) -> Option<(u64, Destination, Request)> {
+        if !self.project.config.ui.confirm_destination {
+            return None;
+        }
+        let (tab, raw) = then.request();
+        let resolved = destination_request(&raw, scope);
+        let dest = self.destination_of(&resolved)?;
+        if dest.id.contains("{{") || self.destination_trusted(&dest.id) {
+            return None;
+        }
+        Some((tab, dest, resolved))
+    }
+
+    /// Continues the send that waited for the destination dialog.
+    pub(super) fn continue_held_send(&mut self) {
+        if let Some(HeldSend {
+            scope,
+            errors,
+            then,
+        }) = self.held_send.take()
+        {
+            self.start_with_scope(scope, errors, then);
+        }
+    }
+
+    /// Ends the send that waited for the destination dialog: the user did
+    /// not trust the destination.
+    pub(super) fn cancel_held_send(&mut self) {
+        if let Some(held) = self.held_send.take() {
+            self.stop_send(held.then.request().0);
+        }
     }
 
     /// The dialog for one unknown destination. `run` is `Some` while a run

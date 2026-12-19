@@ -158,12 +158,16 @@ fn mcp_destination(
     }
 }
 
-/// Splits a leading scheme. Returns `None` for another scheme, `Some((None,
-/// rest))` without one. Each entry is `(scheme, is TLS)`.
+/// Splits a leading scheme, whatever its case, like `crate::resolve`.
+/// Returns `None` for another scheme, `Some((None, rest))` without one.
+/// Each entry is `(scheme, is TLS)`.
 fn split_scheme<'a>(url: &'a str, schemes: &[(&str, bool)]) -> Option<(Option<bool>, &'a str)> {
     for (scheme, tls) in schemes {
-        if let Some(rest) = url.strip_prefix(scheme) {
-            return Some((Some(*tls), rest));
+        if url
+            .get(..scheme.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+        {
+            return Some((Some(*tls), &url[scheme.len()..]));
         }
     }
     if url.contains("://") {
@@ -173,24 +177,30 @@ fn split_scheme<'a>(url: &'a str, schemes: &[(&str, bool)]) -> Option<(Option<bo
 }
 
 /// Splits `host[:port]` out of an authority: the part before the first
-/// `/`, `?` or `#`. IPv6 hosts keep their brackets. `None` without a host.
+/// `/`, `?` or `#`, without the credentials before `@`. IPv6 hosts keep
+/// their brackets. The host is lowercase, so one host has one identity.
+/// An empty port is the default port. `None` without a host.
 fn authority(rest: &str, default_port: u16) -> Option<(String, u16)> {
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = &rest[..end];
+    // The credentials stay out: the trust list names the host only.
+    let authority = rest[..end].rsplit('@').next().unwrap_or_default();
     let (host, port) = if let Some(inner) = authority.strip_prefix('[') {
         let (host, after) = inner.split_once(']')?;
-        (format!("[{host}]"), after.strip_prefix(':'))
+        (
+            format!("[{}]", host.to_ascii_lowercase()),
+            after.strip_prefix(':'),
+        )
     } else {
         match authority.rsplit_once(':') {
-            Some((host, port)) => (host.to_string(), Some(port)),
-            None => (authority.to_string(), None),
+            Some((host, port)) => (host.to_ascii_lowercase(), Some(port)),
+            None => (authority.to_ascii_lowercase(), None),
         }
     };
     if host.is_empty() {
         return None;
     }
     let port = match port {
-        None => default_port,
+        None | Some("") => default_port,
         Some(text) => text.parse().ok()?,
     };
     Some((host, port))
@@ -370,5 +380,23 @@ mod tests {
         let d = of(http("http://[::1]:8080/x")).unwrap();
         assert_eq!(d.id, "http://[::1]:8080");
         assert_eq!(d.host, "[::1]");
+    }
+
+    #[test]
+    fn one_host_has_one_identity() {
+        // The case of the scheme and the host does not make a destination.
+        assert_eq!(
+            of(http("HTTPS://API.Example.com/v1")).unwrap().id,
+            "https://api.example.com:443"
+        );
+        // The credentials stay out of the trust list.
+        let d = of(http("http://user:secret@api.example.com/v1")).unwrap();
+        assert_eq!(d.id, "http://api.example.com:80");
+        assert!(!d.host.contains("secret"));
+        // An empty port is the default port.
+        assert_eq!(
+            of(http("http://api.example.com:/v1")).unwrap().id,
+            "http://api.example.com:80"
+        );
     }
 }

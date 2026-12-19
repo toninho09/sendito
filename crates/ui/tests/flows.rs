@@ -903,6 +903,49 @@ fn flow_destination_confirm() {
     assert!(sc.contains("200 OK"), "{sc}");
 }
 
+/// The destination dialog comes after the `$prompt` answers. `Send`
+/// continues the same send: the answers stay, and the diff tab keeps the
+/// previous response.
+#[test]
+fn flow_destination_confirm_continues_the_send() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    h.app.project.config.ui.confirm_destination = true;
+    // The first send goes to a trusted destination.
+    let dest = s.http.url();
+    h.app.project.config.trust.hosts.push(dest.clone());
+    let url = format!("{dest}/p/{{{{ $prompt('Order ID') }}}}");
+    common::write(
+        h.dir.path(),
+        "ask.toml",
+        &format!("kind = \"http\"\nmethod = \"GET\"\nurl = \"{url}\"\n"),
+    );
+    h.app.rescan();
+    open(&mut h, "ask");
+    h.key("f5");
+    h.type_text("1");
+    h.key("enter");
+    h.wait_idle(10);
+    assert!(h.screen().contains("200 OK"), "{}", h.screen());
+    // The destination is not trusted any more: the next send asks after
+    // its prompt.
+    h.app.project.config.trust.hosts.clear();
+    h.key("f5");
+    h.key("enter");
+    let sc = h.wait_for("Confirm destination", 10);
+    assert!(sc.contains("/p/1"), "{sc}");
+    h.key("left enter");
+    // The prompt does not come again: the send goes out with the answer.
+    assert!(!h.screen().contains("Value to send"), "{}", h.screen());
+    h.wait_idle(10);
+    assert_eq!(s.http.last().must().target(), "/p/1");
+    assert!(h.screen().contains("200 OK"), "{}", h.screen());
+    assert!(
+        h.app.tab().must().previous.is_some(),
+        "the previous response is gone"
+    );
+}
+
 /// A run tab asks per unknown destination. Send trusts it; Cancel drops
 /// that request from the run and the rest runs.
 #[test]

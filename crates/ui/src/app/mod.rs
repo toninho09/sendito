@@ -687,6 +687,9 @@ pub struct App {
     secrets_ok: bool,
     /// A production confirmation was just accepted for the next send.
     production_ok: bool,
+    /// A send that waits for the answer of the destination dialog, with its
+    /// scope ready.
+    held_send: Option<destination::HeldSend>,
     /// The `$prompt` / `$select` questions of a send, while they are asked.
     asks: Option<ask::Asks>,
     /// The answers of the last questions, for the next send of that tab only.
@@ -876,6 +879,7 @@ impl App {
             parked_env: None,
             secrets_ok: false,
             production_ok: false,
+            held_send: None,
             asks: None,
             answers: None,
             prompt_values: session.prompt_values.clone(),

@@ -38,15 +38,15 @@ impl App {
             ConfirmAction::SendNewDestination { destination, run } => {
                 if sel == 0 {
                     self.trust_destination(&destination);
-                    if let Some((tab, _, skip)) = run {
-                        self.start_run_checked(tab, skip);
-                    } else {
-                        self.send(true);
+                    match run {
+                        Some((tab, _, skip)) => self.start_run_checked(tab, skip),
+                        None => self.continue_held_send(),
                     }
                 } else if let Some((tab, rel, mut skip)) = run {
                     skip.push(rel);
                     self.start_run_checked(tab, skip);
                 } else {
+                    self.cancel_held_send();
                     self.set_status("not sent: destination not trusted", StatusKind::Info);
                 }
             }

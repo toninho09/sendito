@@ -334,16 +334,7 @@ impl App {
         secrets: bool,
     ) {
         let active = self.tab().is_some_and(|t| t.id == tab);
-        if let Some(t) = self.tab_by_id(tab) {
-            t.running = None;
-            t.watch = None;
-            if t.response
-                .as_ref()
-                .is_some_and(|r| r.summary.status.is_empty())
-            {
-                t.response = None;
-            }
-        }
+        self.stop_send(tab);
         let list = runner::unresolved_list(un, scope);
         // Another tab, or a dialog the user is working in (which must not
         // be replaced): the status line says it instead.
@@ -381,9 +372,24 @@ impl App {
         ));
     }
 
+    /// Ends the send of the tab `tab` before it goes out: nothing runs, a
+    /// watch stops, and the empty response of the send goes.
+    pub(super) fn stop_send(&mut self, tab: u64) {
+        if let Some(t) = self.tab_by_id(tab) {
+            t.running = None;
+            t.watch = None;
+            if t.response
+                .as_ref()
+                .is_some_and(|r| r.summary.status.is_empty())
+            {
+                t.response = None;
+            }
+        }
+    }
+
     /// Opens a dialog that stops a send until the user answers, and writes
     /// its title and message to the debug log.
-    fn confirm_send(&mut self, confirm: Confirm) {
+    pub(super) fn confirm_send(&mut self, confirm: Confirm) {
         sendito_store::debug_log::log(
             "WARN",
             &format!("not sent: {}: {}", confirm.title, confirm.message),
