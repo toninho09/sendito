@@ -20,6 +20,7 @@ expression: screen
 │  Behavior                                                              │
 │    Mouse support                                              ‹ On ›   │
 │    Confirm quit with unsaved changes                          ‹ On ›   │
+│    Reopen tabs                                                ‹ On ›   │
 │    Record history                                             ‹ On ›   │
 │    History entries kept                                    ‹ 10000 ›   │
 │    History response body                                 ‹ 1024 KB ›   │
