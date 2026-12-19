@@ -4,6 +4,8 @@
 
 ### Quality-of-life
 
+* `C` in the value window (`v`) opens the "Copy as" picker: copy the value as a jq path, a JSON
+  Pointer (RFC 6901), a JSON string literal or Base64. `Esc` goes back to the window.
 * `F2` on a TLS path row of Settings (CA certificates, Client certificate,
   Client key) opens the folder picker; the picked path saves like a typed
   value.

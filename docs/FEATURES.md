@@ -1150,8 +1150,10 @@ Import gaps are listed in [DEBT.md](DEBT.md).
   the focused text field. Use `Tab` and `Shift+Tab` to move between numbered
   fields. See [Snippets](../FORMAT.md#snippets).
 * **Inspect a response value**: Press `v` in Body or Headers to open the value at the cursor.
-  Press `y` to copy it (the selected text, when there is one). Press `f` to switch between raw and
-  formatted JSON. Press `Esc` to clear a selection, again to close.
+  Press `y` to copy it (the selected text, when there is one). Press `C` to copy it in another
+  format: `Value`, `jq path`, `JSON Pointer`, `JSON string` or `Base64` (`Esc` goes back to the
+  window). Press `f` to switch between raw and formatted JSON. Press `Esc` to clear a selection,
+  again to close.
 * **Find and replace** in a multi-line editor (the body, a GraphQL query, a
   Lua script, a message): `Ctrl+F`, or `/` in vim normal mode, opens a bar
   under the editor. Typing selects the first match from the cursor and the

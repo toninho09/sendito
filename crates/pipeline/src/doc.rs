@@ -403,6 +403,68 @@ fn json_tree(pretty: &Lines) -> Vec<(u32, u32)> {
     tree
 }
 
+/// Converts a jq path to a JSON Pointer (RFC 6901): `.data[0].id` becomes
+/// `/data/0/id`; `~` becomes `~0` and `/` becomes `~1`; the root (`.`) becomes
+/// the empty pointer. `None` when the path is not in the shape that
+/// [`Doc::json_path`] builds.
+pub fn json_pointer(jq_path: &str) -> Option<String> {
+    let p = jq_path.trim();
+    if p.is_empty() || p == "." {
+        return Some(String::new());
+    }
+    let mut rest = p.strip_prefix('.')?;
+    let mut out = String::new();
+    while !rest.is_empty() {
+        // The `.` before a plain name; a trailing `.` is not a path.
+        if let Some(dot) = rest.strip_prefix('.') {
+            rest = dot;
+            if rest.is_empty() {
+                return None;
+            }
+        }
+        if let Some(bracket) = rest.strip_prefix('[') {
+            // A quoted key `["k"]` or an array index `[0]`. The source text
+            // of a key escapes its quotes, so `"]` ends the key.
+            if let Some(inner) = bracket.strip_prefix('"') {
+                let close = inner.find("\"]")?;
+                push_pointer_key(&mut out, &inner[..close]);
+                rest = &inner[close + 2..];
+            } else {
+                let close = bracket.find(']')?;
+                let token = &bracket[..close];
+                rest = &bracket[close + 1..];
+                if token.is_empty() || !token.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                out.push('/');
+                out.push_str(token);
+            }
+        } else {
+            // A plain name up to the next `.` or `[`.
+            let end = rest.find(['.', '[']).unwrap_or(rest.len());
+            let name = &rest[..end];
+            rest = &rest[end..];
+            if name.is_empty() {
+                return None;
+            }
+            push_pointer_key(&mut out, name);
+        }
+    }
+    Some(out)
+}
+
+/// Appends one pointer segment: `/` plus the key with `~` and `/` escaped.
+fn push_pointer_key(out: &mut String, key: &str) {
+    out.push('/');
+    for c in key.chars() {
+        match c {
+            '~' => out.push_str("~0"),
+            '/' => out.push_str("~1"),
+            _ => out.push(c),
+        }
+    }
+}
+
 /// Splits a pretty JSON line into its object key (the quoted source text) and
 /// the value after `": "`.
 fn split_key(t: &str) -> (Option<&str>, &str) {
@@ -693,6 +755,21 @@ mod tests {
         assert_eq!(Doc::text("plain").json_path(0), None);
         let arr = Doc::from_bytes(br#"[{"a b":1}]"#.to_vec(), None);
         assert_eq!(arr.json_path(2).as_deref(), Some(r#".[0]["a b"]"#));
+    }
+
+    #[test]
+    fn json_pointer_converts_jq_paths() {
+        assert_eq!(json_pointer("."), Some(String::new()));
+        assert_eq!(json_pointer(".data[0].id"), Some("/data/0/id".into()));
+        assert_eq!(json_pointer(r#".["a/b"]"#), Some("/a~1b".into()));
+        assert_eq!(json_pointer(r#".["a~b"]"#), Some("/a~0b".into()));
+        assert_eq!(json_pointer(r#".[""]"#), Some("/".into()));
+        assert_eq!(
+            json_pointer(r#".items[1]["a b"].x"#),
+            Some("/items/1/a b/x".into())
+        );
+        assert_eq!(json_pointer(".a.."), None);
+        assert_eq!(json_pointer("nope"), None);
     }
 
     #[test]

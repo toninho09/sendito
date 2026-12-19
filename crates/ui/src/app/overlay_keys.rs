@@ -9,6 +9,19 @@ impl App {
         let Some(mut ov) = self.overlay.take() else {
             return;
         };
+        // `C` swaps the value window for its "Copy as" picker. The window
+        // parks behind the picker, so the swap needs ownership.
+        let copy_as = key.code == KeyCode::Char('C')
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            && matches!(&ov, Overlay::Report(r) if r.value_preview);
+        if copy_as {
+            if let Overlay::Report(r) = ov {
+                self.open_copy_as(r);
+            }
+            return;
+        }
         let keep = self.overlay_key_inner(&mut ov, key);
         if keep && self.overlay.is_none() {
             self.overlay = Some(ov);
@@ -350,6 +363,12 @@ impl App {
                         PickAction::EnvFile { .. } => {
                             if let Some(ed) = self.parked_env.take() {
                                 self.overlay = Some(Overlay::Env(ed));
+                            }
+                        }
+                        // The value window waits behind its "Copy as" picker.
+                        PickAction::CopyAs => {
+                            if let Some(r) = self.parked_report.take() {
+                                self.overlay = Some(Overlay::Report(r));
                             }
                         }
                         // The preview goes; the theme in use comes back.

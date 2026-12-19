@@ -290,8 +290,11 @@ impl App {
                     ]);
                     if !r.value_preview {
                         v.push((":report".into(), "shows this report again".into()));
-                    } else if r.viewer.doc.is_json() {
-                        v.push(("f".into(), "switch view".into()));
+                    } else {
+                        if r.viewer.doc.is_json() {
+                            v.push(("f".into(), "switch view".into()));
+                        }
+                        v.push(("C".into(), "copy as".into()));
                     }
                 }
                 Overlay::Problems(_) => v.extend([

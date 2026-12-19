@@ -1,6 +1,7 @@
 //! Import, export and response body actions.
 
 use super::*;
+use base64::Engine as _;
 
 impl App {
     pub fn open_import(&mut self, prefill: &str) {
@@ -260,6 +261,7 @@ impl App {
             title: title.into(),
             viewer: Viewer::new(Doc::text(text)),
             value_preview: false,
+            path: None,
             copy_text: text.to_string(),
             copied: false,
             close_status: None,
@@ -341,6 +343,7 @@ impl App {
                 "{text}\n\n── notes (not part of the {what}) ──\n{warning}{notes}\n"
             ))),
             value_preview: false,
+            path: None,
             copy_text: text,
             copied: true,
             close_status: Some(format!("the {what} was sent to the terminal clipboard")),
@@ -648,18 +651,17 @@ impl App {
     }
 
     pub(super) fn inspect_value(&mut self) {
-        let Some((title, value, json)) = self.tab_mut().and_then(|t| {
+        let Some((title, value, json, path)) = self.tab_mut().and_then(|t| {
             let tab = t.resp_tab;
             if tab > 1 {
                 return None;
             }
             let viewer = t.response.as_mut()?.viewer_mut(tab);
             let (title, value) = viewer.value_at(viewer.cursor, tab == 1)?;
-            Some((
-                title,
-                value,
-                viewer.mode == ViewMode::Pretty && viewer.doc.is_json(),
-            ))
+            let json = viewer.mode == ViewMode::Pretty && viewer.doc.is_json();
+            // The path of the value in the parent body; `None` for plain text.
+            let path = if json { viewer.json_path() } else { None };
+            Some((title, value, json, path))
         }) else {
             self.set_status("no response value at the cursor", StatusKind::Info);
             return;
@@ -681,10 +683,53 @@ impl App {
             title,
             viewer: Viewer::new(doc),
             value_preview: true,
+            path,
             copy_text,
             copied: false,
             close_status: None,
         }));
+    }
+
+    /// Opens the "Copy as" picker; the value window parks behind it and
+    /// comes back when the picker closes.
+    pub(super) fn open_copy_as(&mut self, r: Report) {
+        let mut items = vec![("Value", "the text that y copies")];
+        if r.path.is_some() {
+            items.push(("jq path", "the jq path of the value"));
+            items.push(("JSON Pointer", "the RFC 6901 pointer of the value"));
+        }
+        items.push(("JSON string", "the text as a JSON string literal"));
+        items.push(("Base64", "the text in base64"));
+        let (labels, details): (Vec<String>, Vec<String>) = items
+            .into_iter()
+            .map(|(l, d)| (l.to_string(), d.to_string()))
+            .unzip();
+        self.parked_report = Some(r);
+        self.overlay = Some(Overlay::Picker(Picker::new(
+            "Copy as",
+            labels,
+            details,
+            PickAction::CopyAs,
+            Some(0),
+        )));
+    }
+
+    /// The text of a "Copy as" item: `None` when the item needs a JSON path
+    /// and the value has none.
+    pub(super) fn copy_as_text(r: &Report, item: &str) -> Option<String> {
+        match item {
+            "Value" => Some(r.copy_text.clone()),
+            "jq path" => r.path.clone(),
+            "JSON Pointer" => r
+                .path
+                .as_deref()
+                .and_then(sendito_pipeline::doc::json_pointer),
+            "JSON string" => json_string_literal(&r.copy_text),
+            "Base64" => {
+                Some(base64::engine::general_purpose::STANDARD.encode(r.copy_text.as_bytes()))
+            }
+            _ => None,
+        }
     }
 
     pub(super) fn copy_path(&mut self) {
@@ -777,5 +822,78 @@ pub(crate) fn complete_path(
             let longer: String = first.chars().take(common).collect();
             (longer.len() > prefix.len()).then(|| format!("{dir}{longer}"))
         }
+    }
+}
+
+/// The copy text as a JSON string literal. A JSON string value keeps its
+/// own literal with escapes; other JSON values and plain text are quoted
+/// as they are.
+fn json_string_literal(text: &str) -> Option<String> {
+    match serde_json::from_str::<serde_json::Value>(text) {
+        Ok(serde_json::Value::String(s)) => serde_json::to_string(&s).ok(),
+        _ => serde_json::to_string(text).ok(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::App;
+
+    fn report(copy_text: &str, path: Option<&str>) -> Report {
+        Report {
+            title: "test".into(),
+            viewer: Viewer::new(Doc::text(copy_text)),
+            value_preview: true,
+            path: path.map(str::to_string),
+            copy_text: copy_text.to_string(),
+            copied: false,
+            close_status: None,
+        }
+    }
+
+    #[test]
+    fn copy_as_builds_each_format() {
+        let r = report("\"a\\\"b\"", Some(".data[0].k"));
+        assert_eq!(App::copy_as_text(&r, "Value"), Some("\"a\\\"b\"".into()));
+        assert_eq!(App::copy_as_text(&r, "jq path"), Some(".data[0].k".into()));
+        assert_eq!(
+            App::copy_as_text(&r, "JSON Pointer"),
+            Some("/data/0/k".into())
+        );
+        // The string value keeps its literal.
+        assert_eq!(
+            App::copy_as_text(&r, "JSON string"),
+            Some("\"a\\\"b\"".into())
+        );
+        assert_eq!(App::copy_as_text(&r, "Base64"), Some("ImFcImIi".into()));
+
+        let plain = report("hi", None);
+        assert_eq!(App::copy_as_text(&plain, "jq path"), None);
+        assert_eq!(App::copy_as_text(&plain, "JSON Pointer"), None);
+        assert_eq!(
+            App::copy_as_text(&plain, "JSON string"),
+            Some("\"hi\"".into())
+        );
+        assert_eq!(App::copy_as_text(&plain, "Base64"), Some("aGk=".into()));
+
+        let num = report("42", Some("."));
+        // Another JSON value is quoted as it is.
+        assert_eq!(
+            App::copy_as_text(&num, "JSON string"),
+            Some("\"42\"".into())
+        );
+        assert_eq!(App::copy_as_text(&num, "JSON Pointer"), Some(String::new()));
+    }
+
+    #[test]
+    fn json_string_quotes_text_and_keeps_string_literals() {
+        assert_eq!(json_string_literal("\"a\\\"b\""), Some("\"a\\\"b\"".into()));
+        assert_eq!(json_string_literal("42"), Some("\"42\"".into()));
+        assert_eq!(json_string_literal("hi"), Some("\"hi\"".into()));
+        assert_eq!(
+            json_string_literal("{\"a\": 1}"),
+            Some("\"{\\\"a\\\": 1}\"".into())
+        );
     }
 }

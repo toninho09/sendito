@@ -706,6 +706,8 @@ pub struct App {
     pub config_scope: ConfigScope,
     /// The prompt or import dialog parked behind its discard confirmation.
     pub parked_dialog: Option<Overlay>,
+    /// The value window parked behind its "Copy as" picker.
+    pub parked_report: Option<Report>,
     /// The last report dialog (title, text), reopened by :report.
     pub last_report: Option<(String, String)>,
     pub cursor: Option<(u16, u16)>,
@@ -877,6 +879,7 @@ impl App {
             parked_keymap: None,
             config_scope: session.config_scope,
             parked_dialog: None,
+            parked_report: None,
             last_report: None,
             cursor: None,
             complete: None,

@@ -169,6 +169,10 @@ pub enum PickAction {
     /// 0 is [`env_editor::BASE_THEME`]. Moving the selection shows the
     /// theme; Enter puts it on the Theme line, Esc keeps the line.
     EnvTheme,
+    /// The "Copy as" picker of the value window: the item names the format
+    /// (`Value`, `jq path`, `JSON Pointer`, `JSON string`, `Base64`). The
+    /// window parks behind the picker in `App::parked_report`.
+    CopyAs,
     /// A TLS certificate path of Settings (`id`): a folder item (`name/`,
     /// `../`) opens that folder; a file is saved like a typed value.
     SettingFile {
@@ -367,6 +371,9 @@ pub struct Report {
     pub title: String,
     pub viewer: Viewer,
     pub value_preview: bool,
+    /// The jq path of the value in the parent body (`None` for plain text
+    /// and for a full response report).
+    pub path: Option<String>,
     /// Text copied with `y`.
     pub copy_text: String,
     /// Already on the clipboard (the button then reads "Copy again").

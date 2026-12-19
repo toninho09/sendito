@@ -364,6 +364,26 @@ impl App {
             PickAction::EnvFile { dir, dotenv } => self.pick_env_file(&dir, dotenv, item),
             PickAction::SettingFile { id, dir } => self.pick_setting_file(id, &dir, item),
             PickAction::EnvTheme => self.close_env_theme_picker(Some(item)),
+            PickAction::CopyAs => {
+                let Some(mut r) = self.parked_report.take() else {
+                    return;
+                };
+                let Some(text) = Self::copy_as_text(&r, item) else {
+                    self.set_status("cannot copy in that format", StatusKind::Info);
+                    return;
+                };
+                self.clipboard.set(text, false);
+                r.copied = true;
+                self.overlay = Some(Overlay::Report(r));
+                if item == "Value" {
+                    self.set_status("copied (sent to the terminal clipboard)", StatusKind::Ok);
+                } else {
+                    self.set_status(
+                        format!("copied {item} (sent to the terminal clipboard)"),
+                        StatusKind::Ok,
+                    );
+                }
+            }
             PickAction::OAuthIdentity => {
                 if index >= self.project.config.oauth.len() {
                     self.open_oauth_editor();

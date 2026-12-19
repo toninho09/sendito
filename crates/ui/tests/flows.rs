@@ -1763,6 +1763,64 @@ fn flow_response_inspect_value() {
 }
 
 #[test]
+fn flow_value_copy_as() {
+    let s = servers();
+    let mut h = harness(&s, 120, 32);
+    open(&mut h, "create user");
+    h.key("f5");
+    h.wait_idle(10);
+    h.app.focus = sendito_ui::app::Focus::RespBody;
+    // One line down in the body: the value at the cursor sits inside the
+    // JSON body, so its path is not the root.
+    h.key("down");
+    h.key("v");
+    h.key("C");
+    assert!(
+        matches!(&h.app.overlay, Some(sendito_ui::overlay::Overlay::Picker(p))
+            if p.action == sendito_ui::overlay::PickAction::CopyAs)
+    );
+    let sc = h.screen();
+    assert!(
+        sc.contains("Copy as") && sc.contains("JSON Pointer"),
+        "{sc}"
+    );
+    // Esc parks the picker and brings the value window back.
+    h.key("esc");
+    assert!(matches!(
+        &h.app.overlay,
+        Some(sendito_ui::overlay::Overlay::Report(r)) if r.value_preview
+    ));
+    h.key("C");
+    h.key("down");
+    h.key("down");
+    h.key("enter");
+    // JSON Pointer: the clipboard holds an RFC 6901 pointer, the status
+    // names the format and the value window is open again.
+    assert!(
+        h.app.clipboard.text.starts_with('/'),
+        "clipboard: {:?}",
+        h.app.clipboard.text
+    );
+    let sc = h.screen();
+    assert!(sc.contains("copied JSON Pointer"), "{sc}");
+    assert!(matches!(
+        &h.app.overlay,
+        Some(sendito_ui::overlay::Overlay::Report(r)) if r.value_preview
+    ));
+    // The last item, Base64, copies non-pointer text.
+    h.key("C");
+    for _ in 0..4 {
+        h.key("down");
+    }
+    h.key("enter");
+    assert!(!h.app.clipboard.text.is_empty() && !h.app.clipboard.text.starts_with('/'));
+    let sc = h.screen();
+    assert!(sc.contains("copied Base64"), "{sc}");
+    h.key("esc");
+    assert!(h.app.overlay.is_none());
+}
+
+#[test]
 fn flow_history_resend() {
     let s = servers();
     let mut h = harness(&s, 110, 32);
