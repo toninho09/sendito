@@ -1,0 +1,20 @@
+[
+  {"_id": "c1", "colName": "Thunder demo"},
+  {"_id": "f1", "name": "Users", "containers": [], "docs": "User endpoints"},
+  {"_id": "r1", "containerId": "f1", "name": "List users",
+   "url": "{{base}}/users", "method": "GET",
+   "headers": [
+     {"name": "Accept", "value": "application/json", "enabled": true},
+     {"name": "X-Debug", "value": "1", "enabled": false}
+   ],
+   "params": [{"name": "page", "value": "1", "enabled": true}],
+   "docs": "Lists the users"},
+  {"_id": "r2", "containerId": "f1", "name": "Create user",
+   "url": "{{base}}/users", "method": "POST",
+   "body": {"type": "json", "raw": "{\"name\": \"Ada\"}"}},
+  {"_id": "r3", "name": "Login",
+   "url": "{{base}}/login", "method": "POST",
+   "auth": {"type": "basic", "username": "ada", "password": "s3cret"},
+   "preReq": "console.log('hi')",
+   "tests": [{"type": "status", "action": "equals", "value": 200}]}
+]

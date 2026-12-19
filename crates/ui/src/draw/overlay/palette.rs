@@ -110,6 +110,7 @@ pub(super) fn draw_palette(
         let y = inner.y + 2 + row as u16;
         let (item, label, detail) = &p.items[*idx];
         let sel = p.armed && row + p.scroll == p.sel;
+        let inert = p.inert.contains(idx);
         let rr = Rect::new(inner.x, y, inner.width, 1);
         let state = if sel {
             RowState::Selected
@@ -133,7 +134,18 @@ pub(super) fn draw_palette(
                 .map(str::to_string),
             _ => None,
         };
-        x = put(buf, x, y, &shown, room, base);
+        x = put(
+            buf,
+            x,
+            y,
+            &shown,
+            room,
+            if inert && !sel {
+                base.patch(frame.theme.dialog_dim())
+            } else {
+                base
+            },
+        );
         if let Some(m) = &method {
             let mx = lx + "Open ".width() as u16;
             let c = frame.theme.method_color(m);
@@ -155,10 +167,11 @@ pub(super) fn draw_palette(
         let _ = x;
         let dx = (inner.x + inner.width).saturating_sub(dw + 1);
         if dx > lx + shown.width() as u16 {
-            let st = match (sel, item) {
-                (true, _) => base,
-                (false, PaletteItem::Action(_)) => base.patch(frame.theme.accent()),
-                (false, _) => base.patch(frame.theme.dim()),
+            let st = match (sel, inert, item) {
+                (true, _, _) => base,
+                (false, true, _) => base.patch(frame.theme.dialog_dim()),
+                (false, false, PaletteItem::Action(_)) => base.patch(frame.theme.accent()),
+                (false, false, _) => base.patch(frame.theme.dim()),
             };
             put(buf, dx, y, detail, dw, st);
         }

@@ -34,6 +34,10 @@ pub(crate) async fn run_entry(request: &Path, flags: RunFlags) -> ExitCode {
 }
 
 pub(crate) async fn run(project: Project, rel: String, req: Request, flags: &RunFlags) -> ExitCode {
+    if flags.only_failed.is_some() || flags.changed.is_some() {
+        fail!("--only-failed and --changed apply to folder runs");
+        return ExitCode::from(3);
+    }
     if flags.data.is_some() {
         if flags.include {
             fail!("-i does not apply to a run with --data");
@@ -55,6 +59,8 @@ pub(crate) async fn run(project: Project, rel: String, req: Request, flags: &Run
         delay_ms,
         prompts,
         data: _,
+        allow_production,
+        ..
     } = flags.clone();
     if repeat > 1 || delay_ms > 0 {
         warn!("--repeat and --delay apply to folder runs; ignoring them for a single request");
@@ -88,6 +94,10 @@ pub(crate) async fn run(project: Project, rel: String, req: Request, flags: &Run
             return ExitCode::from(3);
         }
     };
+    if let Some(e) = production_refusal(&project, &env, &req, &rel, allow_production) {
+        fail!("{e}");
+        return ExitCode::from(3);
+    }
     // Check against the loaded values, as a folder run does: a secret that
     // failed to load (no keychain entry, no secrets.toml) is unresolved.
     let ask = |req: &Request, scope: &Scope| {
@@ -104,7 +114,7 @@ pub(crate) async fn run(project: Project, rel: String, req: Request, flags: &Run
         }
         return ExitCode::from(3);
     }
-    let ctx = ctx_for(
+    let mut ctx = ctx_for(
         &project,
         &env,
         &rel,
@@ -112,6 +122,7 @@ pub(crate) async fn run(project: Project, rel: String, req: Request, flags: &Run
         no_cookies,
         Default::default(),
     );
+    ctx.production_allowed = allow_production;
     let (attempts, interval) = suite::attempts(&req, retry);
     let mut attempt = 1;
     loop {
@@ -555,7 +566,11 @@ pub(crate) async fn run_suite(project: Project, folder: String, flags: &RunFlags
         fail!("-i prints response headers of a single request; it does not apply to a folder run");
         return ExitCode::from(3);
     }
-    let rels = match project.coll.requests_under(&folder) {
+    if flags.only_failed.is_some() && (flags.data.is_some() || flags.repeat > 1) {
+        fail!("--only-failed cannot be combined with --data or --repeat");
+        return ExitCode::from(3);
+    }
+    let mut rels = match project.coll.requests_under(&folder) {
         Ok(v) => v,
         Err(e) => {
             fail!("{e}");
@@ -570,6 +585,28 @@ pub(crate) async fn run_suite(project: Project, folder: String, flags: &RunFlags
         };
         fail!("no requests under {what}");
         return ExitCode::from(3);
+    }
+    if let Some(refname) = &flags.changed {
+        match filter_changed(&project, &rels, refname, &flags.env) {
+            Ok(v) => rels = v,
+            Err((e, code)) => {
+                fail!("{e}");
+                return ExitCode::from(code);
+            }
+        }
+    }
+    if let Some(path) = &flags.only_failed {
+        match filter_only_failed(&project, &folder, &rels, path) {
+            Ok(v) => rels = v,
+            Err((e, code)) => {
+                fail!("{e}");
+                return ExitCode::from(code);
+            }
+        }
+    }
+    if rels.is_empty() {
+        eprintln!("sendito: no requests selected");
+        return ExitCode::SUCCESS;
     }
     let label = if folder.is_empty() {
         ".".to_string()
@@ -601,6 +638,7 @@ async fn run_rels(
         delay_ms,
         prompts,
         data,
+        allow_production,
         ..
     } = flags.clone();
     let data = match &data {
@@ -617,6 +655,25 @@ async fn run_rels(
         },
         None => Vec::new(),
     };
+    if env_production(&project, &env) && !allow_production {
+        let blocked: Vec<String> =
+            rels.iter()
+                .filter(|rel| {
+                    project.coll.load(rel).ok().is_some_and(|r| {
+                        sendito_core::fingerprint::needs_production_confirmation(&r)
+                    })
+                })
+                .cloned()
+                .collect();
+        if !blocked.is_empty() {
+            fail!(
+                "mutating HTTP requests in environment \"{}\" marked production need --allow-production: {}",
+                env.as_deref().unwrap_or(""),
+                blocked.join(", ")
+            );
+            return ExitCode::from(3);
+        }
+    }
     let (scope, scope_errors, failed) = scope_of(&project, &env).await;
     for e in &scope_errors {
         warn!("{e}");
@@ -650,6 +707,8 @@ async fn run_rels(
         delay_ms,
         mask_echoed_secrets: false,
         data,
+        allow_production,
+        audit_source: "run",
         ..Default::default()
     };
     let plan = suite::Plan {
@@ -724,6 +783,134 @@ async fn run_rels(
     } else {
         ExitCode::SUCCESS
     }
+}
+
+fn within_folder(rel: &str, folder: &str) -> bool {
+    folder.is_empty() || rel == folder || rel.starts_with(&format!("{folder}/"))
+}
+
+/// Keeps the requests whose outcome in the JSON report is not `pass`.
+fn filter_only_failed(
+    project: &Project,
+    folder: &str,
+    rels: &[String],
+    report: &Path,
+) -> Result<Vec<String>, (String, u8)> {
+    let text =
+        std::fs::read_to_string(report).map_err(|e| (format!("{}: {e}", report.display()), 3))?;
+    let v: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| (format!("{}: not a JSON report: {e}", report.display()), 3))?;
+    let list = v
+        .get("requests")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| {
+            (
+                format!("{}: the JSON has no requests array", report.display()),
+                3,
+            )
+        })?;
+    let mut failed = std::collections::BTreeSet::new();
+    for item in list {
+        let outcome = item
+            .get("outcome")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("pass");
+        if outcome == "pass" {
+            continue;
+        }
+        let Some(path) = item.get("path").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        if !within_folder(path, folder) {
+            continue;
+        }
+        if !project.coll.abs(path).is_file() {
+            warn!("{path}: no longer exists; skipped");
+            continue;
+        }
+        failed.insert(path.to_string());
+    }
+    Ok(rels
+        .iter()
+        .filter(|r| failed.contains(*r))
+        .cloned()
+        .collect())
+}
+
+fn git_lines(root: &Path, args: &[&str]) -> Result<Vec<String>, (String, u8)> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output()
+        .map_err(|e| (format!("git: {e}"), 3))?;
+    if !out.status.success() {
+        return Err((
+            format!(
+                "git {}: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+            3,
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
+/// Keeps the requests changed since `refname`, plus folders/config/env changes.
+fn filter_changed(
+    project: &Project,
+    rels: &[String],
+    refname: &str,
+    env: &Option<String>,
+) -> Result<Vec<String>, (String, u8)> {
+    let refname = refname.trim();
+    if refname.is_empty() || refname.starts_with('-') {
+        return Err((format!("--changed: invalid ref {refname:?}"), 3));
+    }
+    let root = &project.coll.root;
+    git_lines(root, &["rev-parse", "--is-inside-work-tree"])?;
+    git_lines(
+        root,
+        &["rev-parse", "--verify", &format!("{refname}^{{commit}}")],
+    )?;
+    let mut changed: std::collections::BTreeSet<String> =
+        git_lines(root, &["diff", "--name-only", "--relative", refname])?
+            .into_iter()
+            .collect();
+    for p in git_lines(root, &["ls-files", "--others", "--exclude-standard"])? {
+        changed.insert(p);
+    }
+    let env_file = env
+        .as_deref()
+        .map(|e| format!(".sendito/environments/{e}.toml"));
+    let all = changed.contains(".sendito/config.toml")
+        || changed.contains(".sendito/collection.toml")
+        || env_file.as_ref().is_some_and(|f| changed.contains(f));
+    if all {
+        return Ok(rels.to_vec());
+    }
+    Ok(rels
+        .iter()
+        .filter(|rel| {
+            if changed.contains(*rel) {
+                return true;
+            }
+            changed.iter().any(|p| {
+                let folder = p
+                    .strip_suffix("/folder.toml")
+                    .or_else(|| (p == "folder.toml").then_some(""));
+                folder
+                    .is_some_and(|f| f.is_empty() || *rel == f || rel.starts_with(&format!("{f}/")))
+            })
+        })
+        .cloned()
+        .collect())
 }
 
 /// The stderr line of one finished request, and its failed assertions.

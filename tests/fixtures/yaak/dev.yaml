@@ -1,0 +1,10 @@
+model: environment
+id: env_dev
+name: dev
+parent_model: workspace
+variables:
+  - name: base_url
+    value: http://localhost:3000
+  - name: token
+    value: ""
+    enabled: false

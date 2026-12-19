@@ -19,12 +19,40 @@ impl App {
     }
 
     pub fn hints(&mut self) -> Vec<(String, String)> {
-        let k = |s: &Self, a: Action| s.keymap.hint(a, s.vim);
+        // A command that does not apply here gives an empty key; the end of
+        // `hints` drops its row, so the next hint moves up.
+        let k = |s: &Self, a: Action| {
+            if s.action_applies(a) {
+                s.keymap.hint(a, s.vim)
+            } else {
+                String::new()
+            }
+        };
         // The first key of an action in the tree, the response viewer or a dialog.
-        let tk = |s: &Self, a: Action| s.keymap.hint_in(Ctx::Tree, a, s.vim);
-        let rk = |s: &Self, a: Action| s.keymap.hint_in(Ctx::Response, a, s.vim);
+        let tk = |s: &Self, a: Action| {
+            if s.action_applies(a) {
+                s.keymap.hint_in(Ctx::Tree, a, s.vim)
+            } else {
+                String::new()
+            }
+        };
+        let rk = |s: &Self, a: Action| {
+            if s.action_applies(a) {
+                s.keymap.hint_in(Ctx::Response, a, s.vim)
+            } else {
+                String::new()
+            }
+        };
         let dk = |s: &Self, a: Action| s.keymap.hint_in(Ctx::Dialog, a, s.vim);
         let mut v: Vec<(String, String)> = Vec::new();
+        if self.menu.is_some() {
+            v.extend([
+                ("↑↓".into(), "choose".into()),
+                ("Enter".into(), "run".into()),
+                ("Esc".into(), "close".into()),
+            ]);
+            return v;
+        }
         if self.complete.is_some() && self.overlay.is_none() {
             v.extend([
                 ("type".into(), "filter".into()),
@@ -38,12 +66,17 @@ impl App {
         }
         if let Some(ov) = &self.overlay {
             match ov {
-                Overlay::Palette(_) => v.extend([
-                    ("↑↓".into(), "move".into()),
-                    ("Enter".into(), "run".into()),
-                    (":".into(), "commands".into()),
-                    ("Esc".into(), "close".into()),
-                ]),
+                Overlay::Palette(_) => {
+                    if !self.command_history.is_empty() {
+                        v.push(("Ctrl+↑".into(), "previous".into()));
+                    }
+                    v.extend([
+                        ("↑↓".into(), "move".into()),
+                        ("Enter".into(), "run".into()),
+                        (":".into(), "commands".into()),
+                        ("Esc".into(), "close".into()),
+                    ])
+                }
                 Overlay::Picker(p) if p.action.is_theme() => v.extend([
                     ("type".into(), "filter".into()),
                     ("↑↓".into(), "preview".into()),
@@ -82,6 +115,19 @@ impl App {
                     ("Esc".into(), "cancel".into()),
                 ]),
                 // The dialog's own keys, then Enter on the focused button.
+                Overlay::ThemeEditor(_) => v.extend([
+                    (k(self, Action::DialogConfirm), "save".into()),
+                    ("↑↓".into(), "color".into()),
+                    ("Tab".into(), "name / color".into()),
+                    ("Esc".into(), "close".into()),
+                ]),
+                Overlay::DirtyTabs(_) => v.extend([
+                    ("↑↓".into(), "row".into()),
+                    ("s".into(), "save".into()),
+                    ("d".into(), "discard".into()),
+                    ("Enter".into(), "close tabs".into()),
+                    ("Esc".into(), "stay".into()),
+                ]),
                 Overlay::Confirm(c) => {
                     let b = |i: usize| c.buttons.get(i).cloned().unwrap_or_default().to_lowercase();
                     if c.buttons.len() == 3 {
@@ -105,7 +151,9 @@ impl App {
                 // Save, New env and Close are on the dialog's buttons.
                 Overlay::Env(e) => {
                     use crate::overlay::env_editor as t;
-                    if e.focus == EnvFocus::Theme {
+                    if e.focus == EnvFocus::Production {
+                        v.extend([("←→".into(), "change".into()), ("↓".into(), "theme".into())]);
+                    } else if e.focus == EnvFocus::Theme {
                         v.extend([
                             ("←→".into(), "change".into()),
                             ("Space".into(), "list".into()),
@@ -236,14 +284,34 @@ impl App {
                     ("Tab".into(), "complete path".into()),
                     ("Esc".into(), "cancel".into()),
                 ]),
-                Overlay::Report(r) => v.extend([
-                    (
-                        "y".into(),
-                        if r.copied { "copy again" } else { "copy" }.into(),
-                    ),
-                    ("↑↓".into(), "scroll".into()),
+                Overlay::Report(r) => {
+                    v.extend([
+                        (
+                            "y".into(),
+                            if r.copied { "copy again" } else { "copy" }.into(),
+                        ),
+                        ("↑↓".into(), "scroll".into()),
+                        ("Esc".into(), "close".into()),
+                    ]);
+                    if !r.value_preview {
+                        v.push((":report".into(), "shows this report again".into()));
+                    } else {
+                        if r.viewer.doc.is_json() {
+                            v.push(("f".into(), "switch view".into()));
+                        }
+                        v.push(("C".into(), "copy as".into()));
+                    }
+                }
+                Overlay::Problems(_) => v.extend([
+                    ("↑↓".into(), "move".into()),
+                    ("Enter".into(), "jump".into()),
                     ("Esc".into(), "close".into()),
-                    (":report".into(), "shows this report again".into()),
+                ]),
+                Overlay::WatchOptions(_) => v.extend([
+                    ("↑↓ Tab".into(), "move".into()),
+                    ("←→ Space".into(), "change".into()),
+                    ("Enter".into(), "start watch".into()),
+                    ("Esc".into(), "cancel".into()),
                 ]),
                 Overlay::Help(_) => v.extend([
                     ("type".into(), "search".into()),
@@ -255,21 +323,27 @@ impl App {
                     ("Enter".into(), "save".into()),
                     ("Esc".into(), "cancel".into()),
                 ]),
-                Overlay::Settings(s) => v.extend([
-                    ("↑↓".into(), "move".into()),
-                    if SETTINGS.get(s.sel).is_some_and(|(id, _)| id.lists()) {
-                        ("←→ Space".into(), "change / list".into())
-                    } else if SETTINGS.get(s.sel).is_some_and(|(id, _)| id.typed()) {
-                        ("Enter".into(), "edit".into())
-                    } else if SETTINGS.get(s.sel).is_some_and(|(id, _)| id.opens()) {
-                        ("Enter".into(), "open the editor".into())
-                    } else {
-                        ("←→ Space".into(), "change".into())
-                    },
-                    ("type".into(), "filter".into()),
-                    ("Tab".into(), "global / project".into()),
-                    ("Esc".into(), "close".into()),
-                ]),
+                Overlay::Settings(s) => {
+                    v.extend([
+                        ("↑↓".into(), "move".into()),
+                        if SETTINGS.get(s.sel).is_some_and(|(id, _)| id.lists()) {
+                            ("←→ Space".into(), "change / list".into())
+                        } else if SETTINGS.get(s.sel).is_some_and(|(id, _)| id.typed()) {
+                            ("Enter".into(), "edit".into())
+                        } else if SETTINGS.get(s.sel).is_some_and(|(id, _)| id.opens()) {
+                            ("Enter".into(), "open the editor".into())
+                        } else {
+                            ("←→ Space".into(), "change".into())
+                        },
+                        ("type".into(), "filter".into()),
+                        ("Tab".into(), "global / project".into()),
+                    ]);
+                    // A TLS path row browses for the file.
+                    if SETTINGS.get(s.sel).is_some_and(|(id, _)| id.tls_path()) {
+                        v.push(("F2".into(), "choose a file".into()));
+                    }
+                    v.push(("Esc".into(), "close".into()));
+                }
             }
             return v;
         }
@@ -304,14 +378,10 @@ impl App {
             .is_some_and(|r| r.streaming_input);
         // Keys of a running call come first, whichever pane has focus.
         if streaming {
-            v.extend([
-                (self.send_hint(), "send message".into()),
-                (k(self, Action::EndStream), "end stream".into()),
-                (k(self, Action::Cancel), "cancel".into()),
-            ]);
-        } else if running {
-            v.push((k(self, Action::Cancel), "cancel".into()));
+            v.push((self.send_hint(), "send message".into()));
         }
+        v.push((k(self, Action::EndStream), "end stream".into()));
+        v.push((k(self, Action::Cancel), "cancel".into()));
         // A watched tab sends again on a timer: say how to stop it.
         if self.tab().is_some_and(|t| t.watch.is_some()) {
             v.push((k(self, Action::WatchToggle), "stop watch".into()));
@@ -340,6 +410,7 @@ impl App {
                 v.extend([
                     ("Enter".into(), "open".into()),
                     (self.send_hint(), "resend entry".into()),
+                    ("/".into(), "filter history".into()),
                     ("s".into(), "save to tree".into()),
                     (k(self, Action::History), "back to tree".into()),
                     (k(self, Action::FocusNext), "next pane".into()),
@@ -371,10 +442,7 @@ impl App {
                     (tk(self, Action::TreeRename), "rename".into()),
                     (tk(self, Action::TreeNewFolder), "new folder".into()),
                     (tk(self, Action::TreeRunFolder), "run folder".into()),
-                    (
-                        format!("{} / drag", tk(self, Action::TreeMove)),
-                        "move".into(),
-                    ),
+                    (tk(self, Action::TreeMove), "move / drag".into()),
                     (tk(self, Action::TreeDuplicate), "duplicate".into()),
                     (tk(self, Action::ToggleFavorite), "favorite".into()),
                     (
@@ -488,12 +556,18 @@ impl App {
                             .iter()
                             .position(|(_, l)| l == "send" || l == "send message")
                             .map_or(v.len(), |i| i + 1);
-                        v.insert(at, ("Esc".into(), "leave editor".into()));
-                        if !self.vim {
-                            v.push((k(self, Action::SelectAll), "select all".into()));
-                        }
-                        if f != Field::Description {
-                            v.push((k(self, Action::FormatBody), "format JSON".into()));
+                        if self.focused_text().is_some_and(|e| e.search.is_some()) {
+                            v.insert(at, ("Esc".into(), "close find".into()));
+                            v.push(("Enter".into(), "next match".into()));
+                        } else {
+                            v.insert(at, ("Esc".into(), "leave editor".into()));
+                            if !self.vim {
+                                v.push((k(self, Action::SelectAll), "select all".into()));
+                            }
+                            if f != Field::Description {
+                                v.push((k(self, Action::FormatBody), "format JSON".into()));
+                            }
+                            v.push(("Ctrl+F".into(), "find".into()));
                         }
                     }
                     (Focus::Bar(0), _)
@@ -538,9 +612,9 @@ impl App {
                     ]);
                 }
                 // "Alt+1-4" when the four keys differ only in the digit.
-                let (first, last) = (k(self, Action::SubTab1), k(self, Action::SubTab4));
-                let tabs = match (first.strip_suffix('1'), last.strip_suffix('4')) {
-                    (Some(a), Some(b)) if a == b => format!("{first}-4"),
+                let (first, last) = (k(self, Action::SubTab1), k(self, Action::SubTab5));
+                let tabs = match (first.strip_suffix('1'), last.strip_suffix('5')) {
+                    (Some(a), Some(b)) if a == b => format!("{first}-5"),
                     _ => format!("{first}…{last}"),
                 };
                 v.push((tabs, "tabs".into()));
@@ -614,6 +688,7 @@ impl App {
         // The footer always keeps the last two: the Ctrl+W menu and F1.
         v.push((crate::keymap::MENU_PREFIX.into(), "menu".into()));
         v.push((k(self, Action::Help), crate::keymap::HELP_LABEL.into()));
+        v.retain(|(key, _)| !key.is_empty());
         v
     }
 }

@@ -659,6 +659,8 @@ fn options(cx: &Ctx<'_>, args: &Value, env: Option<String>) -> suite::Options {
         mask_echoed_secrets: true,
         keep_output: true,
         confine_files: true,
+        allow_production: cx.flags.allow_production,
+        audit_source: "serve",
         ..Default::default()
     }
 }
@@ -715,6 +717,16 @@ impl Start {
 async fn run_request(cx: &Ctx<'_>, args: &Value, cancel: &Cancel) -> Outcome {
     let rel = existing_request(cx, &tree(cx)?, str_arg(args, "path")?)?;
     let s = start(cx, args).await?;
+    let req = cx.project.coll.load(&rel).map_err(|e| e.to_string())?;
+    if let Some(e) = crate::production_refusal(
+        cx.project,
+        &s.opts.env,
+        &req,
+        &rel,
+        cx.flags.allow_production,
+    ) {
+        return Err(e);
+    }
     let (mut sent, mut notes) = (None, Vec::new());
     let on = |ev: Event| match ev {
         Event::Finished(done) => sent = Some(*done),
@@ -729,6 +741,15 @@ async fn run_request(cx: &Ctx<'_>, args: &Value, cancel: &Cancel) -> Outcome {
 async fn send_request(cx: &Ctx<'_>, args: &Value, cancel: &Cancel) -> Outcome {
     let req = parse_toml(args)?;
     let s = start(cx, args).await?;
+    if let Some(e) = crate::production_refusal(
+        cx.project,
+        &s.opts.env,
+        &req,
+        "ad hoc",
+        cx.flags.allow_production,
+    ) {
+        return Err(e);
+    }
     let mut notes = Vec::new();
     let on = |ev: Event| {
         if let Event::Note(n) = ev {
@@ -756,6 +777,20 @@ async fn run_folder(cx: &Ctx<'_>, args: &Value, cancel: &Cancel) -> Outcome {
         return Err(format!("no requests under {folder:?}"));
     }
     let mut s = start(cx, args).await?;
+    if !cx.flags.allow_production {
+        let mut blocked = Vec::new();
+        for rel in &rels {
+            if let Ok(req) = cx.project.coll.load(rel)
+                && let Some(e) =
+                    crate::production_refusal(cx.project, &s.opts.env, &req, rel, false)
+            {
+                blocked.push(e);
+            }
+        }
+        if !blocked.is_empty() {
+            return Err(blocked.join("; "));
+        }
+    }
     if let Some(data) = opt_str(args, "data") {
         let rel = clean_path(data)?;
         confined(cx, &rel)?;

@@ -1,0 +1,26 @@
+---
+source: crates/ui/tests/snapshots.rs
+expression: screen
+---
+╭─ OpenAPI import ─────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                  │
+│  OpenAPI collection "Demo" updated in this collection (demo).                                    │
+│                                                                                                  │
+│    requests:  0                                                                                  │
+│    folders:   0                                                                                  │
+│    variables: 1 (collection variables)                                                           │
+│    kept the existing collection variable "baseUrl"                                               │
+│                                                                                                  │
+│  Updated (1) — the spec changed the generated fields; your edits stay:                           │
+│                                                                                                  │
+│  • getOrder                                                                                      │
+│                                                                                                  │
+│  Needs action (1) — the spec no longer has them; keep or delete by hand:                         │
+│                                                                                                  │
+│  • "createOrder" is not in the spec any more                                                     │
+│    report:    0 entries (0 need action, 0 skipped, 0 imported with changes)                      │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│   Copy (y)    Close (Esc)                                                                        │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

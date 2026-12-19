@@ -6,6 +6,7 @@
 use sendito_pipeline::suite;
 
 use super::ingest::http_response;
+use crate::app::destination::destination_request;
 use crate::tab::{RunRow, RunView};
 
 use super::*;
@@ -17,6 +18,27 @@ const RUN_CANNOT_ASK: &str =
 impl App {
     /// `R` in the tree: runs the selected folder (for a request, its folder).
     pub(super) fn tree_run_folder(&mut self) {
+        if !self.tree.marked.is_empty() {
+            let marked = self.tree.marked.clone();
+            let rels: Vec<String> = self
+                .tree
+                .root
+                .all_requests()
+                .into_iter()
+                .filter(|r| {
+                    marked.contains(&r.rel)
+                        || marked.iter().any(|m| r.rel.starts_with(&format!("{m}/")))
+                })
+                .map(|r| r.rel.clone())
+                .collect();
+            if rels.is_empty() {
+                self.set_status("no requests in the marked items", StatusKind::Info);
+                return;
+            }
+            self.tree.clear_marks();
+            self.open_run_rels(rels);
+            return;
+        }
         let rel = match self.tree.selected_row() {
             Some(r) if r.is_folder() => r.rel.clone(),
             Some(r) => parent_rel(&r.rel).to_string(),
@@ -67,6 +89,19 @@ impl App {
         self.open_run(&folder, data.as_deref());
     }
 
+    /// Opens a run tab for an explicit list of requests (marked tree items).
+    pub(super) fn open_run_rels(&mut self, rels: Vec<String>) {
+        self.complete = None;
+        self.clear_transient_status();
+        let name = format!("Run {} selected", rels.len());
+        let id = self.alloc_id();
+        let view = RunView::new("", None, rels, Vec::new());
+        self.tabs.push(Tab::new_run(id, name, view));
+        self.set_active(self.tabs.len() - 1);
+        self.focus = Focus::ReqTabs;
+        self.start_run(id);
+    }
+
     /// Opens a run tab for `folder` and starts the run. `data` is a data
     /// file, relative to the collection root.
     pub(super) fn open_run(&mut self, folder: &str, data: Option<&str>) {
@@ -106,31 +141,123 @@ impl App {
         let id = self.alloc_id();
         let view = RunView::new(folder, data.map(str::to_string), rels, rows);
         self.tabs.push(Tab::new_run(id, name, view));
-        self.active = self.tabs.len() - 1;
+        self.set_active(self.tabs.len() - 1);
         self.focus = Focus::ReqTabs;
         self.start_run(id);
     }
 
     /// Starts (or starts again) the run of the run tab `id` with the active
-    /// environment and empty runtime values.
+    /// environment and empty runtime values. The first send to a destination
+    /// that is not in the trust list asks first, and production mutations
+    /// need confirmation before the run starts.
     pub(super) fn start_run(&mut self, id: u64) {
+        self.start_run_checked(id, Vec::new());
+    }
+
+    /// Starts the run `id` and skips the requests in `skip`: the requests
+    /// whose destination the user did not confirm. Each unknown destination
+    /// asks once; a cancel drops that request from the run and the next
+    /// request asks.
+    pub(super) fn start_run_checked(&mut self, id: u64, skip: Vec<String>) {
+        let Some(t) = self.tab_by_id(id) else { return };
+        if t.running.is_some() {
+            return;
+        }
+        let Some(view) = t.run.as_ref() else { return };
+        let rels = view.rels.clone();
+        if self.project.config.ui.confirm_destination {
+            // The values for the destination fields of every request.
+            let (scope, _, _) = sendito_pipeline::runner::build_scope_checked(
+                &self.project.envs,
+                self.active_env.as_deref(),
+                &self.runtime,
+            );
+            for rel in &rels {
+                if skip.contains(rel) {
+                    continue;
+                }
+                let Ok(req) = self.project.coll.load(rel) else {
+                    continue;
+                };
+                let mut names = Default::default();
+                let resolved = match sendito_pipeline::runner::folder_chain(
+                    &self.project.root,
+                    Some(rel.as_str()),
+                ) {
+                    Ok(chain) => destination_request(
+                        &sendito_pipeline::runner::with_folders(&req, &chain, &mut names),
+                        &scope,
+                    ),
+                    Err(_) => destination_request(&req, &scope),
+                };
+                let Some(dest) = self.destination_of(&resolved) else {
+                    continue;
+                };
+                // A destination with an unresolved variable is not a place.
+                if dest.id.contains("{{") || self.destination_trusted(&dest.id) {
+                    continue;
+                }
+                self.overlay = Some(Overlay::Confirm(self.destination_dialog(
+                    &resolved,
+                    &dest,
+                    Some((id, rel.clone(), skip)),
+                )));
+                return;
+            }
+        }
+        let needs =
+            self.active_env_production
+                && rels.iter().any(|rel| {
+                    self.project.coll.load(rel).ok().is_some_and(|r| {
+                        sendito_core::fingerprint::needs_production_confirmation(&r)
+                    })
+                });
+        if needs {
+            let env = self.active_env.clone().unwrap_or_default();
+            self.overlay = Some(Overlay::Confirm(Confirm::new(
+                "Production environment",
+                format!(
+                    "Run {} request(s) in environment \"{env}\" marked production? Mutating HTTP requests will be sent.",
+                    rels.len()
+                ),
+                vec!["Start run".into(), "Cancel".into()],
+                ConfirmAction::StartRun { tab: id, skip },
+            )));
+            return;
+        }
+        self.start_run_now(id, false, skip);
+    }
+
+    pub(super) fn start_run_now(&mut self, id: u64, allow_production: bool, skip: Vec<String>) {
         let project = self.project.clone();
         let env = self.active_env.clone();
         let tx = self.tx.clone();
         let rt = self.rt.clone();
         let Some(t) = self.tab_by_id(id) else { return };
-        let Some(view) = t.run.as_mut() else { return };
+        let Some(view) = t.run.as_ref() else { return };
         if t.running.is_some() {
             return;
         }
+        let rels: Vec<String> = view
+            .rels
+            .iter()
+            .filter(|rel| !skip.contains(rel))
+            .cloned()
+            .collect();
+        if rels.is_empty() {
+            self.set_status("the run has no request left", StatusKind::Info);
+            return;
+        }
+        let Some(view) = t.run.as_mut() else { return };
         view.restart();
         t.response = None;
-        let rels = view.rels.clone();
         let cancel = view.cancel.clone();
         let opts = suite::Options {
             env: env.clone(),
             mask_echoed_secrets: true,
             data: view.data.clone(),
+            allow_production,
+            audit_source: "tui",
             ..Default::default()
         };
         let task = rt.spawn(async move {
@@ -172,6 +299,8 @@ impl App {
             control: None,
             started: Instant::now(),
             streaming_input: false,
+            bell_rang: false,
+            profile: None,
         });
         self.session_dirty = true;
     }
@@ -233,6 +362,9 @@ impl App {
         let msg = format!("run done{stopped}: {pass} passed, {fail} failed, {error} error(s)");
         if self.tabs.get(self.active).is_some_and(|t| t.id == id) {
             self.set_status(msg, kind);
+        }
+        if self.project.config.history.enabled {
+            self.load_profiles();
         }
     }
 

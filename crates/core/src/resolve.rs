@@ -1095,6 +1095,7 @@ pub fn mask_request(req: &Request, s: &Scope) -> Request {
                 body,
                 auth: mask_auth(&h.auth, s),
                 options: h.options.clone(),
+                origin: h.origin.clone(),
                 common: h.common.clone(),
             })
         }

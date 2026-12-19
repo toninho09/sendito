@@ -78,7 +78,7 @@ pub fn run_lua_pre(
         Ok((lua, budget)) => {
             let request = lua.create_userdata(Req(shared.clone()));
             match request.and_then(|r| lua.globals().set("request", r)) {
-                Ok(()) => run_all(&lua, &budget, catalog.files.iter().chain(scripts)).err(),
+                Ok(()) => run_all(&lua, &budget, catalog.files.iter().chain(scripts), "pre").err(),
                 Err(e) => Some(format!("Lua setup: {e}")),
             }
         }
@@ -130,7 +130,7 @@ pub fn run_lua_post(scripts: &[LuaScript], resp: &ResponseView<'_>, scope: &mut 
         Ok((lua, budget)) => {
             let all = catalog.files.iter().chain(scripts);
             for s in all.filter(|s| !s.code.trim().is_empty()) {
-                if let Err(e) = run_one(&lua, &budget, s) {
+                if let Err(e) = run_one(&lua, &budget, s, "post") {
                     shared.borrow_mut().out.tests.push(AssertResult {
                         label: format!("{} script", origin(s)),
                         pass: false,
@@ -157,22 +157,28 @@ fn run_all<'a>(
     lua: &Lua,
     budget: &Rc<Cell<u64>>,
     scripts: impl Iterator<Item = &'a LuaScript>,
+    phase: &str,
 ) -> Result<(), String> {
     for s in scripts.filter(|s| !s.code.trim().is_empty()) {
-        run_one(lua, budget, s)?;
+        run_one(lua, budget, s, phase)?;
     }
     Ok(())
 }
 
 /// Runs one script with a fresh instruction budget. The chunk name is the
-/// origin, so messages read `request script:3: ...`.
-fn run_one(lua: &Lua, budget: &Rc<Cell<u64>>, s: &LuaScript) -> Result<(), String> {
+/// origin and the phase, so messages read `request pre script:3: ...`.
+fn run_one(lua: &Lua, budget: &Rc<Cell<u64>>, s: &LuaScript, phase: &str) -> Result<(), String> {
+    run_named(lua, budget, s, &format!("{} {phase} script", origin(s)))
+}
+
+/// Runs one script with a fresh instruction budget, under the chunk name
+/// `name`.
+fn run_named(lua: &Lua, budget: &Rc<Cell<u64>>, s: &LuaScript, name: &str) -> Result<(), String> {
     budget.set(0);
-    let name = format!("{} script", origin(s));
     lua.load(s.code.as_str())
         .set_name(format!("={name}"))
         .exec()
-        .map_err(|e| error_text(&name, &e))
+        .map_err(|e| error_text(name, &e))
 }
 
 /// The global names Sendito gives to scripts. A catalog file must not change
@@ -375,7 +381,7 @@ fn load_file(lua: &Lua, budget: &Rc<Cell<u64>>, f: &LuaScript) -> Result<Vec<Str
             .map_err(|e| e.to_string())
     };
     let before = globals()?;
-    run_one(lua, budget, f)?;
+    run_named(lua, budget, f, &format!("{} script", origin(f)))?;
     let after = globals()?;
     if let Some(n) = SENDITO_NAMES
         .iter()
@@ -444,7 +450,16 @@ fn template_state(scope: &Scope) -> Result<Budgeted, String> {
         Ok((lua, budget))
     };
     let (lua, budget) = setup().map_err(|e| format!("Lua setup: {e}"))?;
-    run_all(&lua, &budget, scope.catalog().files.iter())?;
+    // The catalog files run before `vars` exists. A template call is not a
+    // send phase, so the chunk name has no phase.
+    for f in scope
+        .catalog()
+        .files
+        .iter()
+        .filter(|f| !f.code.trim().is_empty())
+    {
+        run_named(&lua, &budget, f, &format!("{} script", origin(f)))?;
+    }
     Ok((lua, budget))
 }
 
@@ -948,6 +963,41 @@ impl UserData for Req {
     }
 }
 
+/// A Lua syntax error found without running the script.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LuaIssue {
+    /// 1-based line, or 1 when the parser gives none.
+    pub line: usize,
+    pub message: String,
+}
+
+/// Compiles `code` in the sandbox without running it.
+pub fn check_lua(code: &str) -> Option<LuaIssue> {
+    if code.trim().is_empty() {
+        return None;
+    }
+    let (lua, _budget) = match sandbox() {
+        Ok(v) => v,
+        Err(e) => {
+            return Some(LuaIssue {
+                line: 1,
+                message: format!("Lua setup: {e}"),
+            });
+        }
+    };
+    if let Err(e) = lua.load(code).set_name("=check").into_function() {
+        let msg = error_text("check", &e);
+        let line = msg
+            .split(':')
+            .nth(1)
+            .and_then(|s| s.trim().parse::<usize>().ok())
+            .filter(|n| *n > 0)
+            .unwrap_or(1);
+        return Some(LuaIssue { line, message: msg });
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1080,7 +1130,7 @@ mod tests {
             },
         ];
         let e = run_lua_pre(&scripts, &mut req, &mut s).unwrap_err();
-        assert_eq!(e, "request script:2: bad ••••••");
+        assert_eq!(e, "request pre script:2: bad ••••••");
         // The scope comes back; the request is not changed on error.
         assert!(s.lookup("host").is_some());
         let Request::Http(h) = req else { panic!() };
@@ -1098,10 +1148,10 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             e,
-            "folder api script:3: vars.set: the variable name is empty"
+            "folder api pre script:3: vars.set: the variable name is empty"
         );
         let e = run_lua_pre(&own("x = = 1"), &mut http(), &mut s).unwrap_err();
-        assert!(e.starts_with("request script:1:"), "{e}");
+        assert!(e.starts_with("request pre script:1:"), "{e}");
     }
 
     #[test]
@@ -1282,7 +1332,7 @@ mod tests {
         assert!(
             out.tests[8]
                 .actual
-                .starts_with("request script:1: response:time"),
+                .starts_with("request post script:1: response:time"),
             "{}",
             out.tests[8].actual
         );
@@ -1392,6 +1442,6 @@ mod tests {
         let mut s = scope();
         s.set_catalog(std::sync::Arc::new(c));
         let e = run_lua_pre(&own("vars.set('a', 1)"), &mut http(), &mut s).unwrap_err();
-        assert!(e.starts_with("lua/env.lua script:1:"), "{e}");
+        assert!(e.starts_with("lua/env.lua pre script:1:"), "{e}");
     }
 }

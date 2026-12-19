@@ -173,6 +173,36 @@ pub(super) const CONTRAST: Table = &[
     ("keycap_bg", h(0x2a2a2a)),
 ];
 
+pub(super) const CONTRAST_LIGHT: Table = &[
+    ("bg", h(0xffffff)),
+    ("fg", h(0x000000)),
+    ("dim", h(0x444444)),
+    ("accent", h(0x003c80)),
+    ("border", h(0x595959)),
+    ("border_focus", h(0x003c80)),
+    ("sel_bg", h(0x003c80)),
+    ("sel_fg", h(0xffffff)),
+    ("bar_bg", h(0xeeeeee)),
+    ("ok", h(0x004621)),
+    ("warn", h(0x663800)),
+    ("err", h(0x840020)),
+    ("info", h(0x004366)),
+    ("get", h(0x004621)),
+    ("post", h(0x663800)),
+    ("put", h(0x004366)),
+    ("patch", h(0x5b216c)),
+    ("delete", h(0x840020)),
+    ("other", h(0x000000)),
+    ("grpc", h(0x00454a)),
+    ("json_key", h(0x004366)),
+    ("json_str", h(0x004621)),
+    ("json_num", h(0x663800)),
+    ("json_lit", h(0x5b216c)),
+    ("var_ok", h(0x00454a)),
+    ("var_missing", h(0x840020)),
+    ("search_bg", h(0xffdfa0)),
+];
+
 /// The terminal's own 16-color palette.
 pub(super) const ANSI: Table = &[
     ("bg", Color::Reset),

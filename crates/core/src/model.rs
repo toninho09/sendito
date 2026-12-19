@@ -174,6 +174,20 @@ pub const HTTP_METHODS: &[&str] = &[
     "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT",
 ];
 
+/// Where an imported request came from. Only the OpenAPI and Swagger import
+/// set it: it links the request to the operation of the spec, so a second
+/// import updates the request instead of duplicating it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Origin {
+    /// The spec file, relative to the collection root when it lives in it.
+    pub file: String,
+    pub method: String,
+    /// The path as the spec writes it, with `{placeholder}` intact.
+    pub path: String,
+    /// The `operationId` of the spec, when it has one.
+    pub operation: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpRequest {
     pub method: String,
@@ -183,6 +197,8 @@ pub struct HttpRequest {
     pub body: Body,
     pub auth: Auth,
     pub options: HttpOptions,
+    /// The OpenAPI operation the import built the request from.
+    pub origin: Option<Origin>,
     /// The fields every request kind has.
     pub common: RequestCommon,
 }
@@ -197,6 +213,7 @@ impl Default for HttpRequest {
             body: Body::None,
             auth: Auth::Inherit,
             options: HttpOptions::default(),
+            origin: None,
             common: RequestCommon::default(),
         }
     }
@@ -1174,6 +1191,7 @@ impl SseRequest {
                 verify_tls: self.options.verify_tls,
                 cookies: self.options.cookies,
             },
+            origin: None,
             common: RequestCommon {
                 scripts: self.common.scripts.clone(),
                 ..Default::default()

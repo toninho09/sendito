@@ -7,7 +7,7 @@ expression: screen
 │  ▍  type to filter settings                                            │
 │                                                                        │
 │  Appearance                                                            │
-│    Theme                                 ███████  ‹ auto › (1 of 33)   │
+│    Theme                                 ███████  ‹ auto › (1 of 34)   │
 │    Icons                                                 ‹ unicode ›   │
 │    Key hints                                                ‹ full ›   │
 │    Hide plain secrets                                        ‹ Off ›   │
@@ -20,10 +20,13 @@ expression: screen
 │  Behavior                                                              │
 │    Mouse support                                              ‹ On ›   │
 │    Confirm quit with unsaved changes                          ‹ On ›   │
+│    Confirm first send to a destination                       ‹ Off ›   │
+│    Reopen tabs                                                ‹ On ›   │
 │    Record history                                             ‹ On ›   │
 │    History entries kept                                    ‹ 10000 ›   │
 │    History response body                                 ‹ 1024 KB ›   │
 │    Watch interval                                            ‹ 5 s ›   │
+│    Bell after                                               ‹ 10 s ›   │
 │    Stream messages kept                                    ‹ 10000 ›   │
 │  Timeouts                                                              │
 │    HTTP request timeout                                     ‹ 30 s ›   │
@@ -51,7 +54,7 @@ expression: screen
 │ ────────────────────────────────────────────────────────────────────── │
 │  Colors: auto follows the terminal; ansi uses your terminal palette;   │
 │  contrast is high-contrast. Add your own in themes/ (sendito theme     │
-│  Theme: ← → change, Space lists all 33 with a live preview             │
+│  Theme: ← → change, Space lists all 34 with a live preview             │
 │  Changes apply at once and are saved to                                │
 │  ~/.config/sendito/config.toml                                         │
 ╰────────────────────────────────────────────────────────────────────────╯

@@ -61,6 +61,20 @@ pub fn json_query(body: &[u8], expr: &str) -> Result<Vec<Value>, String> {
     query_parsed(&parse_body(body), expr)
 }
 
+/// Checks a JSONPath expression without a body.
+pub fn check_jsonpath(expr: &str) -> Result<(), String> {
+    JsonPath::parse(expr.trim())
+        .map(|_| ())
+        .map_err(|e| format!("invalid JSONPath: {e}"))
+}
+
+/// Checks a regular expression without a body.
+pub fn check_regex(expr: &str) -> Result<(), String> {
+    regex::Regex::new(expr)
+        .map(|_| ())
+        .map_err(|e| format!("invalid regex: {e}"))
+}
+
 /// The body as JSON, or why it is not.
 fn parse_body(body: &[u8]) -> Result<Value, String> {
     serde_json::from_slice(body).map_err(|e| format!("response body is not JSON: {e}"))
@@ -306,6 +320,19 @@ fn compare(op: AssertOp, actual: Option<&str>, expected: &str) -> Result<bool, S
             .map_err(|e| format!("invalid regex: {e}"))?
             .is_match(actual),
     })
+}
+
+/// Evaluates one assertion, returning `Ok(false)` for a failed comparison and
+/// `Err` when the source or expression cannot be read.
+pub fn eval_assertion(
+    a: &Assertion,
+    resp: &ResponseView<'_>,
+    scope: &Scope,
+) -> Result<bool, String> {
+    let parsed = Parsed::default();
+    let expected = scope.render(&a.value).text;
+    let actual = read(a.source, &a.expr, resp, &parsed)?;
+    compare(a.op, actual.as_deref(), &expected)
 }
 
 /// Evaluates assertions. Expected values may reference variables.

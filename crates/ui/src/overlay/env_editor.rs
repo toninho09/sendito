@@ -37,6 +37,8 @@ pub const BASE_THEME: &str = "(base theme)";
 pub enum EnvFocus {
     #[default]
     Table,
+    /// The Production line (not on the collection variables).
+    Production,
     /// The Theme line (not on the collection variables).
     Theme,
     /// The `.env` file line.
@@ -60,6 +62,8 @@ pub struct EnvEditor {
     /// The theme of the environment (the file's top-level `theme` key);
     /// `None` is the `[ui] theme`.
     pub theme: Option<String>,
+    /// Production environment (the file's top-level `production` key).
+    pub production: bool,
     /// What the Theme line says about the theme, as `dotenv_status`.
     pub theme_status: (String, Option<bool>),
     pub focus: EnvFocus,
@@ -79,6 +83,7 @@ impl Default for EnvEditor {
             error: None,
             dotenv: Self::dotenv_input(""),
             theme: None,
+            production: false,
             theme_status: (String::new(), None),
             focus: EnvFocus::Table,
             dotenv_status: (String::new(), None),
@@ -174,6 +179,11 @@ impl EnvEditor {
             .is_some_and(|n| n != sendito_store::env::COLLECTION_ENV)
     }
 
+    /// Whether the edited environment has a Production line.
+    pub fn has_production(&self) -> bool {
+        self.has_theme()
+    }
+
     /// Loads `env`; `is_set` tells whether a secret, file or `.env` key
     /// has a value (`None` when unknown, e.g. the keychain).
     pub fn load(
@@ -205,6 +215,7 @@ impl EnvEditor {
         self.table = t;
         self.dotenv = Self::dotenv_input(env.dotenv.as_deref().unwrap_or_default());
         self.theme = env.theme.clone();
+        self.production = env.production;
         self.focus = EnvFocus::Table;
         self.refresh(is_set);
         self.dirty = false;
@@ -247,6 +258,7 @@ impl EnvEditor {
         let mut env = EnvFile::new(name);
         env.dotenv = self.dotenv_value();
         env.theme = self.theme_value();
+        env.production = self.production && self.has_production();
         let mut secrets = Vec::new();
         for r in self.table.values() {
             let Some(var) = row_var(r) else {

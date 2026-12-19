@@ -2,7 +2,7 @@
 source: crates/ui/tests/snapshots.rs
 expression: screen
 ---
- sendito   +                                                                                                                                                                       ● local ▾   F1  help
+ sendito   +                                                                                                                                         ● local ▾   F1  help   Ctrl+P  menu   Ctrl+Q  quit
 ╭ Requests  History ─────────╮╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │▸ Orders/                   ││                                                                                                                                                                        │
 │▸ Users/                    ││                                                                                                                                                                        │
@@ -61,4 +61,4 @@ expression: screen
 │                            ││                                                                                                                                                                        │
 │                            ││                                                                                                                                                                        │
 ╰─── 6 requests · 2 folders ─╯╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- demo               ⏎ open / fold · n new request · Del/x delete · / filter · r rename · N new folder · R run folder · m / drag move · d duplicate · f favorite · s folder settings · ^W menu · F1 help
+ demo            ⏎ open / fold · n new request · Del/x delete · / filter · r rename · N new folder · R run folder · m move / drag · d duplicate · s folder settings · Tab next pane · ^W menu · F1 help

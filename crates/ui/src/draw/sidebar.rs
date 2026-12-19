@@ -68,10 +68,15 @@ pub(super) fn draw_sidebar(app: &mut App, buf: &mut Buffer, area: Rect, theme: &
             }
             walk(&app.tree.root, &mut reqs, &mut dirs);
             let plural = |n: usize, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
-            if dirs > 0 {
+            let base = if dirs > 0 {
                 format!(" {} · {} ", plural(reqs, "request"), plural(dirs, "folder"))
             } else {
                 format!(" {} ", plural(reqs, "request"))
+            };
+            if app.tree.marked.is_empty() {
+                base
+            } else {
+                format!("{base}· {} marked ", app.tree.marked.len())
             }
         }
         SidebarMode::History => match &app.history {
@@ -97,12 +102,14 @@ pub(super) fn draw_sidebar(app: &mut App, buf: &mut Buffer, area: Rect, theme: &
     if inner.height == 0 {
         return;
     }
-    if app.sidebar_mode == SidebarMode::History {
-        draw_history(app, buf, inner, theme);
-        return;
-    }
+    let history = app.sidebar_mode == SidebarMode::History;
     let mut tree_area = inner;
-    let show_filter = app.focus == Focus::Filter || !app.tree.filter.is_empty();
+    let show_filter = app.focus == Focus::Filter
+        || if history {
+            !app.history_filter.text().is_empty()
+        } else {
+            !app.tree.filter.is_empty()
+        };
     if show_filter {
         let fr = Rect::new(inner.x, inner.y, inner.width, 1);
         let f_focus = app.focus == Focus::Filter;
@@ -115,16 +122,24 @@ pub(super) fn draw_sidebar(app: &mut App, buf: &mut Buffer, area: Rect, theme: &
         put(buf, ir.x, ir.y, icon, 1, theme.bar().patch(theme.accent()));
         let er = Rect::new(ir.x + 2, ir.y, ir.width.saturating_sub(2), 1);
         let names = app.names.clone();
-        if let Some(c) = app
-            .filter
-            .render(er, buf, theme, f_focus, &|n| names.is_defined(n))
-        {
+        let editor = if history {
+            &mut app.history_filter
+        } else {
+            &mut app.filter
+        };
+        if let Some(c) = editor.render(er, buf, theme, f_focus, &|n| names.is_defined(n)) {
             app.cursor = Some(c);
         }
         app.hits.push((fr, Hit::TreeFilter));
         tree_area = Rect::new(inner.x, inner.y + 1, inner.width, inner.height - 1);
     }
     app.areas.tree = tree_area;
+    if history {
+        if tree_area.height > 0 {
+            draw_history(app, buf, tree_area, theme);
+        }
+        return;
+    }
     if app.tree.rows.is_empty() {
         let lines: Vec<Spans> = if app.tree.filter.is_empty() {
             vec![
@@ -192,24 +207,39 @@ pub(super) fn draw_sidebar(app: &mut App, buf: &mut Buffer, area: Rect, theme: &
         dragging: matches!(app.drag, Some(Drag::Tree { active: true, .. })),
         guides: tree_guides(&app.tree.rows),
         filter: app.tree.filter.to_lowercase(),
+        show_marks: !app.tree.marked.is_empty(),
     };
+    let bar_outer =
+        (area.width > 1).then(|| Rect::new(area.x, area.y, area.width - 1, area.height));
+    let has_bar = bar_outer
+        .is_some_and(|outer| thumb(outer, app.tree.scroll, app.tree.rows.len(), h).is_some());
+    let row_w = tree_area.width.saturating_sub(u16::from(has_bar));
     let rows = pins
         .iter()
         .copied()
         .chain(app.tree.scroll..app.tree.rows.len());
     for (i, idx) in rows.take(h).enumerate() {
-        let rect = Rect::new(tree_area.x, tree_area.y + i as u16, tree_area.width, 1);
+        let rect = Rect::new(tree_area.x, tree_area.y + i as u16, row_w, 1);
         draw_row(app, buf, rect, idx, &ctx, i + 1 == pins.len(), theme);
     }
-    scrollbar(
-        buf,
-        area,
-        app.tree.scroll,
-        app.tree.rows.len(),
-        tree_area.height as usize,
-        focused,
-        theme,
-    );
+    if let Some(outer) = bar_outer {
+        scrollbar(
+            buf,
+            outer,
+            app.tree.scroll,
+            app.tree.rows.len(),
+            h,
+            focused,
+            theme,
+        );
+        app.scroll_bars.push(ScrollBar {
+            outer,
+            id: ScrollId::Tree,
+            pos: app.tree.scroll,
+            len: app.tree.rows.len(),
+            view: h,
+        });
+    }
     if ctx.dragging && app.drop_target.as_deref() == Some("") {
         put(
             buf,
@@ -228,6 +258,7 @@ struct RowCtx {
     dragging: bool,
     guides: Vec<(bool, Vec<bool>)>,
     filter: String,
+    show_marks: bool,
 }
 
 /// Draws tree row `idx` in `rect`. `last_pin` underlines the last pinned
@@ -295,6 +326,21 @@ fn draw_row(
             if *has_next { "├ " } else { "└ " },
             maxx.saturating_sub(x),
             line_st,
+        );
+    }
+    if ctx.show_marks && !row.is_section() {
+        let mark = if app.tree.is_marked(&row.rel) {
+            "✓ "
+        } else {
+            "  "
+        };
+        x = put(
+            buf,
+            x,
+            y,
+            mark,
+            maxx.saturating_sub(x),
+            base.patch(theme.fg(theme.accent)),
         );
     }
     let name_st;
@@ -476,13 +522,26 @@ pub(super) fn draw_history(app: &mut App, buf: &mut Buffer, area: Rect, theme: &
         );
         return;
     }
+    let matches = app.history_matches();
+    if matches.is_empty() {
+        put(
+            buf,
+            area.x + 1,
+            area.y,
+            "No matching history.",
+            area.width.saturating_sub(1),
+            theme.dim(),
+        );
+        return;
+    }
     // Entries take two rows; a day heading goes before the first entry of
-    // each day (and at the top).
+    // each day (and at the top). `scroll` is a position in `matches`.
     let layout = |scroll: usize| -> Vec<(usize, u16, bool)> {
         let mut out = Vec::new();
         let mut y = 0u16;
         let mut prev: Option<&str> = None;
-        for (idx, e) in h.iter().enumerate().skip(scroll) {
+        for &idx in matches.iter().skip(scroll) {
+            let e = &h[idx];
             let day = e.ts.get(0..10);
             let heading = prev != day;
             let need = 2 + u16::from(heading);
@@ -495,26 +554,31 @@ pub(super) fn draw_history(app: &mut App, buf: &mut Buffer, area: Rect, theme: &
         }
         out
     };
+    let max_scroll = history_window_start(h, &matches, matches.len() - 1, area.height as usize);
     // The wheel scrolls freely; only a selection change (history_follow)
     // scrolls the selection back into view.
     let mut rows;
     if app.history_follow {
         app.history_follow = false;
-        if app.history_sel < app.history_scroll {
-            app.history_scroll = app.history_sel;
+        let sel_pos = matches
+            .iter()
+            .position(|i| *i == app.history_sel)
+            .unwrap_or(0);
+        if app.history_scroll > sel_pos {
+            app.history_scroll = sel_pos;
         }
+        app.history_scroll = app.history_scroll.min(max_scroll);
         rows = layout(app.history_scroll);
-        while app.history_scroll < app.history_sel
-            && rows.last().is_none_or(|(i, _, _)| *i < app.history_sel)
-        {
-            app.history_scroll += 1;
+        if !rows.iter().any(|(i, _, _)| *i == app.history_sel) {
+            app.history_scroll = history_window_start(h, &matches, sel_pos, area.height as usize);
             rows = layout(app.history_scroll);
         }
     } else {
-        app.history_scroll = app.history_scroll.min(h.len().saturating_sub(1));
+        app.history_scroll = app.history_scroll.min(max_scroll);
         rows = layout(app.history_scroll);
     }
     let h = app.history.as_deref().unwrap_or(&[]);
+    let now = (app.now)();
     for (idx, ry, heading) in rows {
         let Some(e) = h.get(idx) else { break };
         let y = area.y + ry;
@@ -578,7 +642,8 @@ pub(super) fn draw_history(app: &mut App, buf: &mut Buffer, area: Rect, theme: &
             area.width.saturating_sub(x - area.x),
             sst,
         );
-        let time = e.ts.get(11..19).unwrap_or("").to_string();
+        let time = crate::units::relative_time(&e.ts, now)
+            .unwrap_or_else(|| e.ts.get(11..19).unwrap_or("").to_string());
         // The environment tells apart the same path sent to different servers.
         let env = e
             .env

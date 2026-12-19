@@ -32,15 +32,16 @@ fn breadcrumb(path: &str) -> String {
 /// Line, column and JSON validity of the selected tab's text editor.
 /// The JSON check and the cursor position of the body editor, and where the
 /// JSON error is (0-based line and column), if any.
-fn editor_status(app: &mut App, theme: &Theme) -> (Spans, Option<(usize, usize)>) {
+fn editor_status(app: &mut App, theme: &Theme) -> (Spans, Option<(usize, usize)>, bool) {
     let focused = app.focus == Focus::ReqBody;
     let tab = &mut app.tabs[app.active];
     let current = tab.current_field();
+    let diagnostics = tab.diagnostics.clone();
     let Some(f) = tab.fields().into_iter().find(|f| f.is_multiline()) else {
-        return (Vec::new(), None);
+        return (Vec::new(), None, false);
     };
     let Some(ed) = tab.ed.text_mut(f) else {
-        return (Vec::new(), None);
+        return (Vec::new(), None, false);
     };
     let mut out: Spans = Vec::new();
     let mut error = None;
@@ -69,6 +70,16 @@ fn editor_status(app: &mut App, theme: &Theme) -> (Spans, Option<(usize, usize)>
             }
         }
     }
+    let problems = error.is_none() && !diagnostics.is_empty();
+    if problems {
+        if !out.is_empty() {
+            out.push((" · ".into(), theme.dim()));
+        }
+        out.push((
+            format!("⚠ {} problems", diagnostics.len()),
+            theme.fg(theme.warn),
+        ));
+    }
     if focused && current == Some(f) {
         if !out.is_empty() {
             out.push((" · ".into(), theme.dim()));
@@ -78,7 +89,7 @@ fn editor_status(app: &mut App, theme: &Theme) -> (Spans, Option<(usize, usize)>
             theme.dim(),
         ));
     }
-    (out, error)
+    (out, error, problems)
 }
 
 pub(super) fn draw_request(
@@ -247,7 +258,7 @@ pub(super) fn draw_request(
     let cursor = draw_fields(app, buf, content, theme, &is_def, vim);
     // The file on the left of the bottom border, the editor position and
     // JSON check on the right.
-    let (status, error) = editor_status(app, theme);
+    let (status, error, problems) = editor_status(app, theme);
     let by = area.y + area.height - 1;
     let mut sx = max_x;
     if !status.is_empty() {
@@ -255,11 +266,15 @@ pub(super) fn draw_request(
         sx = max_x.saturating_sub(w + 1);
         if sx > area.x + 2 {
             let x = put(buf, sx, by, " ", 1, theme.surface());
-            // A click on the JSON error puts the cursor there.
+            // A click on the JSON error puts the cursor there; the problems
+            // indicator opens the Problems list.
             if let (Some((line, col)), Some(first)) = (error, status.first()) {
                 let ew = first.0.width() as u16;
                 app.hits
                     .push((Rect::new(x, by, ew, 1), Hit::JsonError { line, col }));
+            } else if problems {
+                let w = spans_width(&status) + 2;
+                app.hits.push((Rect::new(x, by, w, 1), Hit::Problems));
             }
             let x = put_spans(buf, x, by, max_x, &status);
             put(buf, x, by, " ", 1, theme.surface());

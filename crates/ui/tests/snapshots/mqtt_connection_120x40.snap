@@ -2,7 +2,7 @@
 source: crates/ui/tests/snapshots.rs
 expression: screen
 ---
-╭─ Messages  Connection  Timing  Log ────────────── 3 messages · deadline  5000 ms 91 B ─╮
+╭─ Messages  Connection  Timing  Log  Diff ────────── 3 messages · deadline  5.0 s 91 B ─╮
 │ Broker     mqtts://broker.example.test                                                 │
 │ Client ID  sendito-demo                                                                │
 │ Protocol   3.1.1                                                                       │

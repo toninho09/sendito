@@ -10,11 +10,75 @@ impl App {
                 1 if !missing.is_empty() => self.define_variables(&missing),
                 _ => {}
             },
+            ConfirmAction::Revert(id) => {
+                if sel == 0 {
+                    self.revert_tab(id);
+                }
+            }
             ConfirmAction::SendMissingSecrets => {
                 if sel == 0 {
                     self.secrets_ok = true;
                     self.send(true);
                 }
+            }
+            ConfirmAction::StartWatch { seconds, options } => {
+                if sel == 0 {
+                    self.start_watch(seconds, options, true);
+                } else {
+                    self.set_status("watch cancelled", StatusKind::Info);
+                }
+            }
+            ConfirmAction::StartRun { tab, skip } => {
+                if sel == 0 {
+                    self.start_run_now(tab, true, skip);
+                } else {
+                    self.set_status("run cancelled: production environment", StatusKind::Info);
+                }
+            }
+            ConfirmAction::SendNewDestination { destination, run } => {
+                if sel == 0 {
+                    self.trust_destination(&destination);
+                    match run {
+                        Some((tab, _, skip)) => self.start_run_checked(tab, skip),
+                        None => self.continue_held_send(),
+                    }
+                } else if let Some((tab, rel, mut skip)) = run {
+                    skip.push(rel);
+                    self.start_run_checked(tab, skip);
+                } else {
+                    self.cancel_held_send();
+                    self.set_status("not sent: destination not trusted", StatusKind::Info);
+                }
+            }
+            ConfirmAction::SendProduction {
+                confirmed,
+                from_watch,
+            } => {
+                if sel == 0 {
+                    self.production_ok = true;
+                    if from_watch
+                        && let Some(t) = self.tabs.get_mut(self.active)
+                        && let Some(w) = t.watch.as_mut()
+                    {
+                        w.production_confirmed = true;
+                    }
+                    self.send_opts(confirmed, from_watch);
+                } else {
+                    if from_watch && let Some(t) = self.tabs.get_mut(self.active) {
+                        t.watch = None;
+                    }
+                    self.set_status("not sent: production environment", StatusKind::Info);
+                }
+            }
+            ConfirmAction::DeleteMany(rels) => {
+                if sel != 0 {
+                    self.set_status(
+                        format!("kept {} marked item(s): nothing was deleted", rels.len()),
+                        StatusKind::Info,
+                    );
+                    return;
+                }
+                self.delete_many(&rels);
             }
             ConfirmAction::Delete(rel) => {
                 if sel != 0 {
@@ -36,6 +100,7 @@ impl App {
                         self.tree.forget_favorites(&rel);
                         self.session_dirty = true;
                         self.rescan();
+                        self.refresh_stamps();
                         self.set_status(format!("deleted {}", name_of(&rel)), StatusKind::Ok);
                     }
                     Err(e) => self.set_status(e.to_string(), StatusKind::Error),
@@ -52,7 +117,7 @@ impl App {
                 let Some(i) = self.tabs.iter().position(|t| t.id == id) else {
                     return;
                 };
-                self.active = i;
+                self.set_active(i);
                 match sel {
                     0 => {
                         let had_path = self.tabs[i].path.is_some();
@@ -75,7 +140,7 @@ impl App {
                 let Some(i) = self.tabs.iter().position(|t| t.id == id) else {
                     return;
                 };
-                self.active = i;
+                self.set_active(i);
                 if sel != 0 {
                     let what = if self.tabs[i]
                         .running
@@ -255,6 +320,10 @@ impl App {
                 let folder = detail.unwrap_or_default();
                 self.move_node(&rel, &folder);
             }
+            PickAction::MoveMany(rels) => {
+                let folder = detail.unwrap_or_default();
+                self.move_many(&rels, &folder);
+            }
             PickAction::Choice(f) => {
                 if let Some(t) = self.tab_mut() {
                     t.ed.set_choice(f, index);
@@ -263,7 +332,12 @@ impl App {
             }
             PickAction::RequestKind => {}
             PickAction::SendValue => self.answer(item.to_string()),
+            PickAction::ThemeSave => self.save_theme_copy(index),
             PickAction::Theme { settings } => {
+                if let Some(base) = item.strip_prefix(crate::overlay::theme_editor::COPY_THEME) {
+                    self.open_theme_editor(Some(base));
+                    return;
+                }
                 self.theme_command(item);
                 if settings {
                     self.open_settings(SettingId::Theme);
@@ -283,21 +357,48 @@ impl App {
                         ConfirmAction::DeleteCookie(index + 1),
                     )
                 };
-                self.overlay = Some(Overlay::Confirm(Confirm {
-                    title: title.into(),
+                self.overlay = Some(Overlay::Confirm(Confirm::new(
+                    title,
                     message,
-                    buttons: vec!["Delete".into(), "Cancel".into()],
-                    sel: 1,
+                    vec!["Delete".into(), "Cancel".into()],
                     action,
-                }));
+                )));
             }
             PickAction::Auth { login } => {
                 let verb = if login { "login" } else { "logout" };
                 self.http_oauth_command(&format!("{verb} {item}"));
             }
             PickAction::Example => self.show_example(item),
+            PickAction::DiffSource => self.diff_source_pick(index),
+            PickAction::DiffExample => self.diff_example(item),
+            PickAction::DiffHistory { entries } => {
+                if let Some((index, ts, target)) = entries.get(index) {
+                    self.diff_history_pick(*index, ts, target);
+                }
+            }
             PickAction::EnvFile { dir, dotenv } => self.pick_env_file(&dir, dotenv, item),
+            PickAction::SettingFile { id, dir } => self.pick_setting_file(id, &dir, item),
             PickAction::EnvTheme => self.close_env_theme_picker(Some(item)),
+            PickAction::CopyAs => {
+                let Some(mut r) = self.parked_report.take() else {
+                    return;
+                };
+                let Some(text) = Self::copy_as_text(&r, item) else {
+                    self.set_status("cannot copy in that format", StatusKind::Info);
+                    return;
+                };
+                self.clipboard.set(text, false);
+                r.copied = true;
+                self.overlay = Some(Overlay::Report(r));
+                if item == "Value" {
+                    self.set_status("copied (sent to the terminal clipboard)", StatusKind::Ok);
+                } else {
+                    self.set_status(
+                        format!("copied {item} (sent to the terminal clipboard)"),
+                        StatusKind::Ok,
+                    );
+                }
+            }
             PickAction::OAuthIdentity => {
                 if index >= self.project.config.oauth.len() {
                     self.open_oauth_editor();
@@ -348,6 +449,44 @@ impl App {
                 };
                 (check, parent.to_string())
             }
+            PromptAction::SaveSnippet { .. } => {
+                let lang = p
+                    .choices
+                    .first()
+                    .and_then(|(_, opts, i)| opts.get(*i))
+                    .cloned()
+                    .unwrap_or_else(|| "text".into());
+                let scope = p
+                    .choices
+                    .get(1)
+                    .and_then(|(_, opts, i)| opts.get(*i))
+                    .cloned()
+                    .unwrap_or_else(|| "Project".into());
+                if name.contains('/') || name.contains('\\') || name.starts_with('.') {
+                    return Some(("invalid snippet name".into(), true));
+                }
+                let path = if scope == "Global" {
+                    self.project
+                        .global_config
+                        .as_deref()
+                        .and_then(std::path::Path::parent)
+                        .map(|d| d.join("snippets").join(format!("{name}.{lang}")))
+                } else {
+                    Some(
+                        self.project
+                            .root
+                            .join(".sendito/snippets")
+                            .join(format!("{name}.{lang}")),
+                    )
+                };
+                let Some(path) = path else {
+                    return Some(("no global config directory".into(), true));
+                };
+                if path.exists() {
+                    return Some((format!("snippet {name}.{lang} already exists"), true));
+                }
+                return Some((format!("→ {}", path.display()), false));
+            }
             _ => return None,
         };
         if let Err(e) = check {
@@ -386,6 +525,18 @@ impl App {
             .position(|(l, _, _)| l == "In folder")
             .map(choice_at);
         let choice = choice_at(0);
+        let snippet_lang = p
+            .choices
+            .first()
+            .and_then(|(_, opts, i)| opts.get(*i))
+            .cloned()
+            .unwrap_or_else(|| "text".into());
+        let snippet_scope = p
+            .choices
+            .get(1)
+            .and_then(|(_, opts, i)| opts.get(*i))
+            .cloned()
+            .unwrap_or_else(|| "Project".into());
         match p.action.clone() {
             PromptAction::NewRequest { folder } => {
                 let folder = folder_choice
@@ -405,6 +556,7 @@ impl App {
                     .create_request(&folder, value.trim(), &req)
                     .map_err(|e| e.to_string())?;
                 self.rescan();
+                self.refresh_stamps();
                 self.tree.select_rel(&rel);
                 self.open_request(&rel);
                 self.set_status(
@@ -425,6 +577,7 @@ impl App {
                     .map_err(|e| e.to_string())?;
                 self.tree.expanded.insert(rel.clone());
                 self.rescan();
+                self.refresh_stamps();
                 self.tree.select_rel(&rel);
                 self.set_status(format!("created folder {rel}"), StatusKind::Ok);
             }
@@ -440,9 +593,10 @@ impl App {
                 }
                 self.repath_tabs(&rel, &new_rel, was_folder);
                 self.rescan();
+                self.refresh_stamps();
                 self.tree.select_rel(&new_rel);
             }
-            PromptAction::SaveAs { tab } => {
+            PromptAction::SaveAs { tab, closing } => {
                 let folders = self.tree.all_folders();
                 let folder = folders.get(choice).cloned().unwrap_or_default();
                 let model = self
@@ -462,9 +616,14 @@ impl App {
                     t.set_saved(Some(model));
                 }
                 self.rescan();
+                self.refresh_stamps();
                 self.tree.select_rel(&rel);
                 self.set_status(format!("saved {rel}"), StatusKind::Ok);
                 self.session_dirty = true;
+                // A quit waited for this prompt: it goes on with the next tab.
+                if closing {
+                    self.step_closing();
+                }
             }
             PromptAction::SaveHistory(e) => {
                 let folders = self.tree.all_folders();
@@ -482,12 +641,40 @@ impl App {
                         e => e.to_string(),
                     })?;
                 self.rescan();
+                self.refresh_stamps();
                 self.tree.select_rel(&rel);
                 self.set_status(format!("saved history entry as {rel}"), StatusKind::Ok);
             }
             PromptAction::SaveBody => {
                 let m = self.save_body(&value)?;
                 self.set_status(m, StatusKind::Ok);
+            }
+            PromptAction::SaveSnippet { body } => {
+                let scope = if snippet_scope == "Global" {
+                    sendito_store::snippets::SnippetScope::Global
+                } else {
+                    sendito_store::snippets::SnippetScope::Project
+                };
+                let path = sendito_store::snippets::save(
+                    self.project.global_config.as_deref(),
+                    &self.project.root,
+                    scope,
+                    value.trim(),
+                    &snippet_lang,
+                    &body,
+                )?;
+                let label = if snippet_scope == "Global" {
+                    "global"
+                } else {
+                    "project"
+                };
+                self.set_status(
+                    format!(
+                        "saved snippet {} ({label})",
+                        path.file_name().unwrap_or_default().to_string_lossy()
+                    ),
+                    StatusKind::Ok,
+                );
             }
             PromptAction::NewEnv => {
                 let name = value.trim().to_string();

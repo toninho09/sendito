@@ -1,0 +1,5 @@
+model: folder
+id: fld_users
+name: Users
+description: User endpoints
+sort_priority: 1

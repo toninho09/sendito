@@ -149,7 +149,7 @@ impl App {
             .iter()
             .position(|t| t.folder.as_deref() == Some(rel))
         {
-            self.active = i;
+            self.set_active(i);
             self.focus = Focus::ReqTabs;
             return;
         }
@@ -172,7 +172,7 @@ impl App {
         let mut tab = Tab::new_folder(id, rel, name, &settings, Some(&settings));
         tab.ed.set_vim(self.vim);
         self.tabs.push(tab);
-        self.active = self.tabs.len() - 1;
+        self.set_active(self.tabs.len() - 1);
         self.focus = Focus::ReqTabs;
         self.session_dirty = true;
     }
@@ -224,15 +224,20 @@ impl App {
         }
     }
 
-    /// Writes the active folder tab to its `folder.toml` (empty settings
-    /// remove the file) and refreshes the cache.
-    pub(super) fn save_folder_tab(&mut self) {
-        let Some(t) = self.tab() else { return };
-        let Some(rel) = t.folder.clone() else { return };
+    /// Saves the settings of the folder tab `id`: its `folder.toml` (empty
+    /// settings remove the file) and the cache. Returns false when the write
+    /// fails (the status line says why).
+    pub(super) fn save_folder_tab(&mut self, id: u64) -> bool {
+        let Some(t) = self.tab_by_id(id) else {
+            return false;
+        };
+        let Some(rel) = t.folder.clone() else {
+            return false;
+        };
         let settings = t.folder_settings();
         match self.project.coll.save_folder(&rel, &settings) {
             Ok(_) => {
-                if let Some(t) = self.tab_mut() {
+                if let Some(t) = self.tab_by_id(id) {
                     t.set_saved(Some(folder_request(&settings)));
                 }
                 if settings.is_empty() {
@@ -252,8 +257,12 @@ impl App {
                 };
                 self.set_status(format!("{what} {file}"), StatusKind::Ok);
                 self.session_dirty = true;
+                true
             }
-            Err(e) => self.set_status(format!("save failed: {e}"), StatusKind::Error),
+            Err(e) => {
+                self.set_status(format!("save failed: {e}"), StatusKind::Error);
+                false
+            }
         }
     }
 }

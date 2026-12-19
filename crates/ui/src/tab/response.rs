@@ -52,6 +52,15 @@ impl QueryBar {
             due: None,
         }
     }
+
+    /// Keeps why the jq text does not apply, and underlines the piece of
+    /// `text` that the check rejects. `None` clears the two.
+    pub fn set_error(&mut self, text: &str, error: Option<String>) {
+        self.input.error_span = error
+            .as_ref()
+            .and_then(|_| sendito_core::jq::error_span(text));
+        self.error = error;
+    }
 }
 
 /// One message of a stream: a gRPC response message or a WebSocket data
@@ -212,6 +221,8 @@ pub struct Response {
     /// Where a response read from disk comes from; `None` for a response
     /// that was received.
     pub stored: Option<Stored>,
+    /// The response comparison shown in the Diff tab.
+    pub diff: crate::diff::DiffView,
 }
 
 /// A response read from disk instead of received.
@@ -263,6 +274,7 @@ impl Response {
             stream_sel: None,
             http_head: None,
             stored: None,
+            diff: crate::diff::DiffView::default(),
         }
     }
 
@@ -594,7 +606,8 @@ impl Response {
                 self.jq = Some(e);
             }
             if let Some(q) = self.query.as_mut().filter(|q| q.mode == QueryMode::Jq) {
-                q.error = err;
+                let text = q.input.text();
+                q.set_error(&text, err);
             }
         }
         if let Some(q) = self
@@ -632,7 +645,8 @@ impl Response {
             }
         };
         if let Some(q) = &mut self.query {
-            q.error = error;
+            // The underline marks the piece the check rejects.
+            q.set_error(&text, error);
         }
     }
 
@@ -692,11 +706,24 @@ impl Response {
         self.body = v;
     }
 
+    /// The viewer of the response tab `tab`: body, headers, timing, messages
+    /// or the diff.
+    pub fn viewer(&self, tab: usize) -> &Viewer {
+        match tab {
+            0 => &self.body,
+            1 => &self.headers,
+            2 => &self.timing,
+            4 => &self.diff.viewer,
+            _ => &self.messages,
+        }
+    }
+
     pub fn viewer_mut(&mut self, tab: usize) -> &mut Viewer {
         match tab {
             0 => &mut self.body,
             1 => &mut self.headers,
             2 => &mut self.timing,
+            4 => &mut self.diff.viewer,
             _ => &mut self.messages,
         }
     }
@@ -726,13 +753,12 @@ pub fn url_path(url: &str) -> String {
     }
 }
 
-/// Formats milliseconds: one decimal below 10 ms.
+/// Formats a duration: `5.4 ms`, `900 ms`, `1.2 s`, `1m 30.0 s`.
 pub fn fmt_ms(ms: f64) -> String {
-    if ms < 10.0 {
-        format!("{ms:.1} ms")
-    } else {
-        format!("{} ms", ms.round() as u64)
-    }
+    // A value that is not a time (negative, NaN) reads as zero: the UI does
+    // not stop on it.
+    let ms = if ms.is_finite() { ms.max(0.0) } else { 0.0 };
+    crate::units::duration_text(std::time::Duration::from_secs_f64(ms / 1000.0))
 }
 
 impl Default for Response {

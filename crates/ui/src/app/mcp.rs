@@ -47,19 +47,18 @@ impl App {
         if !can_login || self.overlay.is_some() {
             return;
         }
-        self.overlay = Some(Overlay::Confirm(Confirm {
-            title: "Sign in".into(),
-            message: format!(
+        self.overlay = Some(Overlay::Confirm(Confirm::new(
+            "Sign in",
+            format!(
                 "\"{server}\" asks you to sign in. Sign in now? Your browser opens for the sign-in."
             ),
-            buttons: vec!["Sign in".into(), "Cancel".into()],
-            sel: 0,
-            action: ConfirmAction::McpLogin {
+            vec!["Sign in".into(), "Cancel".into()],
+            ConfirmAction::McpLogin {
                 server: server.to_string(),
                 tab,
                 after,
             },
-        }));
+        )));
     }
 
     /// Starts the OAuth sign-in (or sign-out) of an MCP server. A sign-in
@@ -150,6 +149,7 @@ impl App {
             match written {
                 Ok(p) => {
                     self.reload_mcp_servers();
+                    self.refresh_stamps();
                     self.set_status(
                         format!(
                             "signed in to \"{}\"; saved auth type = \"oauth\" to {}",
@@ -174,7 +174,7 @@ impl App {
         let Some(i) = self.tabs.iter().position(|t| t.id == tab) else {
             return;
         };
-        self.active = i;
+        self.set_active(i);
         match after {
             McpAfterLogin::Send => self.send(false),
             McpAfterLogin::Tools { open_picker } => self.load_mcp_tools(open_picker),
@@ -422,6 +422,7 @@ impl App {
         servers.insert(name.to_string(), mcp_server_entry(kind, value, old));
         sendito_store::config::set_mcp_servers(&path, &servers).map_err(|e| e.to_string())?;
         self.reload_mcp_servers();
+        self.refresh_stamps();
         self.set_status(
             format!("added MCP server {name} to {}", path.display()),
             StatusKind::Ok,

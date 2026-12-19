@@ -25,6 +25,7 @@ pub const BUILTIN: &[&str] = &[
     "ember",
     "linen",
     "contrast",
+    "contrast-light",
     "ansi",
     // After IDE themes, dark.
     "dracula",
@@ -219,6 +220,7 @@ pub fn builtin_spec(name: &str) -> Option<Spec> {
         "ember" => (EMBER, false),
         "linen" => (LINEN, false),
         "contrast" => (CONTRAST, true),
+        "contrast-light" => (CONTRAST_LIGHT, true),
         "ansi" => (ANSI, false),
         "dracula" => (DRACULA, false),
         "monokai" => (MONOKAI, false),
@@ -625,6 +627,12 @@ impl Theme {
     }
 
     /// The theme as a TOML theme file with every token (`sendito theme print`).
+    pub fn set_color(&mut self, token: &str, color: Color) {
+        if let Some(value) = self.color_mut(token) {
+            *value = color;
+        }
+    }
+
     pub fn to_toml(&self) -> String {
         let mut s = format!(
             "# Sendito theme \"{}\". Save it as ~/.config/sendito/themes/<name>.toml,\n\
@@ -632,13 +640,30 @@ impl Theme {
              # `extends`). Token reference: docs/THEMES.md.\nname = \"my-{}\"\nextends = \"{}\"\n\n[colors]\n",
             self.name, self.name, self.name
         );
+        self.write_colors(&mut s);
+        s
+    }
+
+    /// Serializes a complete copy and retains the base theme's settings.
+    pub fn copy_toml(&self, name: &str) -> String {
+        let name = toml_quote(name);
+        let base = toml_quote(&self.name);
+        let mut s = format!("name = {name}\nextends = {base}\n\n[colors]\n");
+        self.write_colors(&mut s);
+        s
+    }
+
+    fn write_colors(&self, s: &mut String) {
         for (k, doc) in TOKENS {
             if let Some(c) = self.color(k) {
                 s.push_str(&format!("{k} = {}  # {}\n", color_toml(c), doc.trim()));
             }
         }
-        s
     }
+}
+
+fn toml_quote(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// Text tokens and the backgrounds they must stay readable on (4.5:1).
@@ -835,6 +860,15 @@ mod tests {
         assert_eq!(t.env_color("staging"), t.warn);
         assert_eq!(t.env_color("local"), t.ok);
         assert_eq!(t.env_color("eu-west"), t.accent);
+    }
+
+    #[test]
+    fn contrast_light_uses_high_contrast_accents() {
+        let t = builtin_spec("contrast-light").unwrap().build();
+        assert_eq!(t.bg, Color::Rgb(255, 255, 255));
+        for color in [t.fg, t.accent, t.ok, t.warn, t.err, t.info] {
+            assert!(contrast(color, t.bg).unwrap() >= 7.0);
+        }
     }
 
     #[test]

@@ -11,8 +11,10 @@ use crossterm::event::{
 };
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::layout::Rect;
 use sendito_store::env::MemoryKeychain;
 use sendito_ui::App;
+use sendito_ui::app::Hit;
 use sendito_ui::runner::Project;
 
 /// `unwrap` for test helpers (the workspace denies `unwrap_used`).
@@ -114,6 +116,11 @@ pub fn demo_collection(dir: &Path, base: &str, grpc: &str) {
     let _ = grpc;
 }
 
+/// The fixed clock of the UI tests, so snapshots do not change with the date.
+fn fixed_now() -> time::OffsetDateTime {
+    time::macros::datetime!(2026-11-21 12:00:00 UTC)
+}
+
 impl Harness {
     pub fn new(w: u16, h: u16) -> Self {
         Self::with(w, h, |d| {
@@ -142,6 +149,10 @@ impl Harness {
             sendito_store::session::load(&sendito_store::session::session_path(dir.path()));
         let mut app = App::new(project, session, rt.handle().clone());
         app.home = Some(dir.path().to_path_buf());
+        app.now = fixed_now;
+        // The demo collection sends to the live testkit servers: do not ask
+        // about their destinations; the destination tests turn the gate on.
+        app.project.config.ui.confirm_destination = false;
         // The jq bar filters at each key: the tests do not wait.
         app.jq_debounce = Duration::ZERO;
         let term = Terminal::new(TestBackend::new(w, h)).must();
@@ -165,6 +176,7 @@ impl Harness {
             sendito_store::session::load(&sendito_store::session::session_path(self.dir.path()));
         self.app = App::new(project, session, self.rt.handle().clone());
         self.app.home = Some(self.dir.path().to_path_buf());
+        self.app.now = fixed_now;
         self.app.jq_debounce = Duration::ZERO;
         self.draw();
     }
@@ -213,11 +225,16 @@ impl Harness {
     }
 
     pub fn click(&mut self, x: u16, y: u16) {
+        self.press(MouseButton::Left, x, y);
+    }
+
+    pub fn right_click(&mut self, x: u16, y: u16) {
+        self.press(MouseButton::Right, x, y);
+    }
+
+    fn press(&mut self, button: MouseButton, x: u16, y: u16) {
         self.draw();
-        for kind in [
-            MouseEventKind::Down(MouseButton::Left),
-            MouseEventKind::Up(MouseButton::Left),
-        ] {
+        for kind in [MouseEventKind::Down(button), MouseEventKind::Up(button)] {
             self.app.on_event(Event::Mouse(MouseEvent {
                 kind,
                 column: x,
@@ -231,6 +248,22 @@ impl Harness {
     pub fn double_click(&mut self, x: u16, y: u16) {
         self.click(x, y);
         self.click(x, y);
+    }
+
+    /// The screen rect of the last hit that matches, after a draw.
+    pub fn hit_rect(&mut self, matches: impl Fn(&Hit) -> bool) -> Rect {
+        self.hit_opt(matches).must()
+    }
+
+    /// The last hit that `matches` accepts, or `None` when the screen has none.
+    pub fn hit_opt(&mut self, matches: impl Fn(&Hit) -> bool) -> Option<Rect> {
+        self.draw();
+        self.app
+            .hits
+            .iter()
+            .rev()
+            .find(|(_, hit)| matches(hit))
+            .map(|(r, _)| *r)
     }
 
     pub fn drag(&mut self, from: (u16, u16), to: (u16, u16)) {
@@ -260,26 +293,79 @@ impl Harness {
     }
 
     pub fn scroll(&mut self, x: u16, y: u16, down: bool) {
-        let kind = if down {
-            MouseEventKind::ScrollDown
-        } else {
-            MouseEventKind::ScrollUp
-        };
+        self.mouse_event(
+            if down {
+                MouseEventKind::ScrollDown
+            } else {
+                MouseEventKind::ScrollUp
+            },
+            x,
+            y,
+            KeyModifiers::NONE,
+        );
+        self.pump();
+    }
+
+    /// A click of the horizontal wheel: `left` scrolls left, else right.
+    pub fn scroll_sideways(&mut self, x: u16, y: u16, left: bool) {
+        self.mouse_event(
+            if left {
+                MouseEventKind::ScrollLeft
+            } else {
+                MouseEventKind::ScrollRight
+            },
+            x,
+            y,
+            KeyModifiers::NONE,
+        );
+        self.pump();
+    }
+
+    /// The wheel with Shift held, which scrolls sideways.
+    pub fn scroll_shift(&mut self, x: u16, y: u16, up: bool) {
+        self.mouse_event(
+            if up {
+                MouseEventKind::ScrollUp
+            } else {
+                MouseEventKind::ScrollDown
+            },
+            x,
+            y,
+            KeyModifiers::SHIFT,
+        );
+        self.pump();
+    }
+
+    fn mouse_event(&mut self, kind: MouseEventKind, x: u16, y: u16, modifiers: KeyModifiers) {
         self.app.on_event(Event::Mouse(MouseEvent {
             kind,
             column: x,
             row: y,
-            modifiers: KeyModifiers::NONE,
+            modifiers,
         }));
-        self.pump();
     }
 
-    /// Processes pending async messages.
-    pub fn pump(&mut self) {
+    /// Processes pending async messages. Returns how many came.
+    pub fn pump(&mut self) -> usize {
+        let mut n = 0;
         while let Ok(m) = self.app.rx.try_recv() {
             self.app.on_msg(m);
+            n += 1;
         }
         self.draw();
+        n
+    }
+
+    /// Waits until no async message comes for 100 ms: the loads that the last
+    /// commands spawned (history, profiles) have then landed.
+    pub fn settle(&mut self) {
+        let mut idle = std::time::Instant::now();
+        while idle.elapsed() < Duration::from_millis(100) {
+            std::thread::sleep(Duration::from_millis(5));
+            if self.pump() > 0 {
+                idle = std::time::Instant::now();
+            }
+        }
     }
 
     /// Waits until no request is running (or the timeout passes).

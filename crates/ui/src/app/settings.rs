@@ -14,6 +14,9 @@ pub fn setting_note(id: SettingId) -> &'static str {
         SettingId::WatchInterval => {
             "The :watch command re-sends the active request every this many seconds."
         }
+        SettingId::BellAfter => {
+            "The terminal bell rings when a request runs for this many seconds. 0 turns it off."
+        }
         SettingId::StreamKept => {
             "A gRPC, WebSocket or SSE stream keeps this many messages; the oldest go first."
         }
@@ -94,11 +97,15 @@ impl App {
             SettingId::Sidebar => c.ui.sidebar.clone(),
             SettingId::Mouse => on(c.ui.mouse),
             SettingId::ConfirmQuit => on(c.ui.confirm_quit),
+            SettingId::ConfirmDestination => on(c.ui.confirm_destination),
+            SettingId::ReopenTabs => on(c.ui.reopen_tabs),
             SettingId::StickyFolders => on(c.ui.sticky_folders),
             SettingId::History => on(c.history.enabled),
             SettingId::CookieJar => on(c.http.cookie_jar),
             SettingId::Hints => c.ui.hints.clone(),
             SettingId::WatchInterval => format!("{raw} s"),
+            SettingId::BellAfter if raw == "0" => "off".into(),
+            SettingId::BellAfter => format!("{raw} s"),
             SettingId::McpIdle if raw == "0" => "none".into(),
             SettingId::McpIdle => format!("{raw} s"),
             SettingId::MaxBody => format!("{raw} MB"),
@@ -144,6 +151,7 @@ impl App {
             SettingId::HistoryMax => c.history.max_entries.to_string(),
             SettingId::HistoryBody => c.history.max_body_kb.to_string(),
             SettingId::WatchInterval => c.ui.watch_interval_s.to_string(),
+            SettingId::BellAfter => c.ui.bell_after_s.to_string(),
             SettingId::StreamKept => c.ui.stream_messages_kept.to_string(),
             SettingId::HttpTimeout => format_ms(c.http.timeout_ms),
             SettingId::GrpcDeadline => format_ms(c.grpc.deadline_ms),
@@ -192,6 +200,7 @@ impl App {
             self.set_status(format!("could not write settings: {e}"), StatusKind::Error);
             return false;
         }
+        self.refresh_stamps();
         let project = self.project_config_path();
         if path != project && sendito_store::config::has_value(&project, section, key) {
             self.set_status(
@@ -275,6 +284,7 @@ impl App {
             SettingId::HistoryMax => c.history.max_entries = num as usize,
             SettingId::HistoryBody => c.history.max_body_kb = num as usize,
             SettingId::WatchInterval => c.ui.watch_interval_s = num,
+            SettingId::BellAfter => c.ui.bell_after_s = num,
             SettingId::StreamKept => c.ui.stream_messages_kept = num as usize,
             SettingId::HttpTimeout => c.http.timeout_ms = num,
             SettingId::GrpcDeadline => c.grpc.deadline_ms = num,
@@ -324,6 +334,51 @@ impl App {
             self.set_status(notes.join("; "), StatusKind::Warn);
         }
         Ok(())
+    }
+
+    /// F2 on a TLS path row: a file picker that starts at the folder of the
+    /// typed value (the collection root when it is empty). Settings comes
+    /// back when the picker closes.
+    pub(super) fn open_setting_file_picker(&mut self, id: SettingId) {
+        let current = self.setting_raw(id);
+        let root = self.project.root.clone();
+        let p = sendito_store::env::expand(&root, current.trim());
+        let dir = if current.trim().is_empty() {
+            root
+        } else if p.is_dir() {
+            p
+        } else {
+            p.parent()
+                .filter(|d| d.is_dir())
+                .map(|d| d.to_path_buf())
+                .unwrap_or(root)
+        };
+        self.show_file_picker(dir.clone(), PickAction::SettingFile { id, dir });
+    }
+
+    /// A picked item of the Settings file picker: a folder opens it; a file
+    /// goes through the same check as a typed value and is saved at once.
+    pub(super) fn pick_setting_file(&mut self, id: SettingId, dir: &std::path::Path, item: &str) {
+        if item == "../" {
+            let up = dir
+                .parent()
+                .map(std::path::Path::to_path_buf)
+                .unwrap_or_default();
+            return self.show_file_picker(up.clone(), PickAction::SettingFile { id, dir: up });
+        }
+        if let Some(name) = item.strip_suffix('/') {
+            let d = dir.join(name);
+            return self.show_file_picker(d.clone(), PickAction::SettingFile { id, dir: d });
+        }
+        let value = self.path_value(&dir.join(item));
+        let saved = self.set_typed_setting(id, &value);
+        self.open_settings(id);
+        if let Err(e) = saved {
+            self.set_status(
+                format!("could not save the setting: {e}"),
+                StatusKind::Error,
+            );
+        }
     }
 
     /// Switches to theme `name` (not saved to the config). It stays until
@@ -436,7 +491,13 @@ impl App {
     /// `:theme <name|reload>` (`:theme` alone opens the picker).
     pub(super) fn theme_command(&mut self, arg: &str) {
         let names = self.themes.names();
-        if arg == "reload" {
+        if arg == "new" || arg.starts_with("new ") {
+            let base = arg
+                .strip_prefix("new ")
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            self.open_theme_editor(base);
+        } else if arg == "reload" {
             self.reload_themes();
         } else if let Some(n) = names.iter().find(|n| n.eq_ignore_ascii_case(arg)).cloned() {
             self.apply_theme(&n);
@@ -537,6 +598,14 @@ impl App {
             SettingId::ConfirmQuit => {
                 c.ui.confirm_quit = !c.ui.confirm_quit;
                 toml::Value::Boolean(c.ui.confirm_quit)
+            }
+            SettingId::ConfirmDestination => {
+                c.ui.confirm_destination = !c.ui.confirm_destination;
+                toml::Value::Boolean(c.ui.confirm_destination)
+            }
+            SettingId::ReopenTabs => {
+                c.ui.reopen_tabs = !c.ui.reopen_tabs;
+                toml::Value::Boolean(c.ui.reopen_tabs)
             }
             SettingId::StickyFolders => {
                 c.ui.sticky_folders = !c.ui.sticky_folders;

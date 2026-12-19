@@ -2,6 +2,8 @@
 
 pub mod app;
 pub mod complete;
+pub mod diagnostics;
+pub mod diff;
 pub mod draw;
 pub mod external;
 pub use sendito_widgets::{editor, form, icons, list};
@@ -10,6 +12,7 @@ pub mod keymap;
 pub mod keymap_editor;
 pub mod overlay;
 pub mod records;
+pub mod search;
 pub use sendito_pipeline::runner;
 pub mod tab;
 pub mod theme;
@@ -369,6 +372,13 @@ fn event_loop(
         let before = app.status.is_some();
         if app.tick() || before != app.status.is_some() {
             dirty = true;
+        }
+        // The bell goes out at once, with a frame or without one.
+        if app.bell {
+            app.bell = false;
+            let mut out = io::stdout();
+            let _ = out.write_all(b"\x07");
+            let _ = out.flush();
         }
     }
 }

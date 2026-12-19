@@ -3,17 +3,17 @@ source: crates/ui/tests/snapshots.rs
 expression: screen
 ---
 ╭─ Command palette ────────────────────────────────────────────────────────────────────────────────╮
-│ ▍get order                                                                                 1/4   │
+│ ▍get order                                                                                 1/9   │
 │                                                                                                  │
 │▌ Open GET get order                                                       Orders/get order.toml  │
 │  Edit the settings of the selected folder (headers, auth, variables and scripts its request…  s  │
+│  Help: First request                                Send an HTTP request and read the response.  │
+│  Help: Import and export   Bring requests from other tools, and give a request to other people.  │
+│  Help: Request o…  Set a timeout, follow or stop redirects, skip the TLS check, or use a proxy.  │
+│  Help: All keys             Every key of Sendito, with the keys that you changed in the config.  │
+│  Help: Fixed keys                                                                                │
 │  :folder   Edit the settings of the active request's folder (headers, auth, variables, scripts)  │
 │  :import…                                                                                        │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
-│                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

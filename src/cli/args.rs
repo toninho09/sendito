@@ -7,7 +7,8 @@ use crate::*;
     name = "sendito",
     version,
     about = "Terminal API client for HTTP, gRPC, WebSocket, SSE and MCP tools",
-    args_conflicts_with_subcommands = true
+    args_conflicts_with_subcommands = true,
+    disable_help_subcommand = true
 )]
 pub(crate) struct Cli {
     /// Collection directory (default: nearest `.sendito/` above the current directory, else the current directory).
@@ -100,7 +101,73 @@ pub(crate) enum Cmd {
         /// in the first line, or a JSON array of objects (`.json`).
         #[arg(long, value_name = "FILE")]
         data: Option<PathBuf>,
+        /// Allow a mutating HTTP request in an environment marked production.
+        #[arg(long)]
+        allow_production: bool,
+        /// Rerun only requests whose outcome was not pass in a JSON report (folder runs only).
+        #[arg(long, value_name = "FILE")]
+        only_failed: Option<PathBuf>,
+        /// Run only requests changed since REF (folder runs only; default HEAD, use --changed=REF).
+        #[arg(
+            long,
+            num_args = 0..=1,
+            require_equals = true,
+            default_missing_value = "HEAD",
+            value_name = "REF"
+        )]
+        changed: Option<String>,
     },
+    /// Repeat one HTTP request on an interval and test a condition.
+    Watch {
+        /// HTTP request file.
+        request: PathBuf,
+        /// Environment to use.
+        #[arg(long, short)]
+        env: Option<String>,
+        /// Seconds between sends (default: the watch interval setting).
+        #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..=86400))]
+        interval: Option<u64>,
+        /// Assertion condition: `status eq 200`, `jsonpath $.state eq done`, `header X eq y`, `changed`.
+        #[arg(long, value_name = "EXPR")]
+        when: Option<String>,
+        /// jq condition that must return true or false.
+        #[arg(long = "when-jq", value_name = "EXPR")]
+        when_jq: Option<String>,
+        /// Command to run with sh -c when the condition goes from false to true.
+        #[arg(long, value_name = "CMD")]
+        exec: Option<String>,
+        /// Exit 0 on the first match, after --exec.
+        #[arg(long)]
+        exit_on_match: bool,
+        /// Allow a mutating request in an environment marked production.
+        #[arg(long)]
+        allow_production: bool,
+        /// Send even if some variables are unresolved.
+        #[arg(long)]
+        allow_unresolved: bool,
+        /// The value of a `$prompt` or `$select`: `LABEL=VALUE`. Repeat it for several labels.
+        #[arg(long = "prompt", value_name = "LABEL=VALUE", value_parser = parse_prompt)]
+        prompts: Vec<(String, String)>,
+    },
+    /// List the requests of a collection (text, or JSON with folders and environments).
+    List {
+        /// Collection directory (default: the nearest `.sendito/` from the current directory).
+        path: Option<PathBuf>,
+        /// Print one JSON object with requests, folders and environments.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the metadata and TOML of one request without sending it.
+    Show {
+        request: PathBuf,
+        #[arg(long, short)]
+        env: Option<String>,
+        /// Print one JSON object.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the help of a topic, or list the help topics.
+    Help { topic: Option<String> },
     /// Print a request as a curl command (secret variables stay as placeholders).
     Curl {
         request: PathBuf,
@@ -184,6 +251,9 @@ pub(crate) enum Cmd {
         /// Do not read or write the cookie jar.
         #[arg(long)]
         no_cookies: bool,
+        /// Allow mutating HTTP requests in an environment marked production.
+        #[arg(long)]
+        allow_production: bool,
     },
     /// Sign an HTTP MCP server in (OAuth) or out.
     Mcp {
@@ -281,6 +351,9 @@ pub(crate) struct RunFlags {
     pub(crate) prompts: Vec<(String, String)>,
     /// `--data FILE`: one run per row.
     pub(crate) data: Option<PathBuf>,
+    pub(crate) allow_production: bool,
+    pub(crate) only_failed: Option<PathBuf>,
+    pub(crate) changed: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -327,4 +400,34 @@ pub(crate) enum ThemeCmd {
         #[arg(long)]
         collection: Option<PathBuf>,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[test]
+    fn changed_does_not_eat_the_request() {
+        let cli = Cli::try_parse_from(["sendito", "run", "--changed", "."]).unwrap();
+        match cli.cmd {
+            Some(Cmd::Run {
+                request, changed, ..
+            }) => {
+                assert_eq!(request, PathBuf::from("."));
+                assert_eq!(changed.as_deref(), Some("HEAD"));
+            }
+            _ => panic!("expected Run"),
+        }
+        let cli = Cli::try_parse_from(["sendito", "run", "--changed=origin/main", "."]).unwrap();
+        match cli.cmd {
+            Some(Cmd::Run {
+                request, changed, ..
+            }) => {
+                assert_eq!(request, PathBuf::from("."));
+                assert_eq!(changed.as_deref(), Some("origin/main"));
+            }
+            _ => panic!("expected Run"),
+        }
+    }
 }

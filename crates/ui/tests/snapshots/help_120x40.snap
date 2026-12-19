@@ -33,9 +33,9 @@ expression: screen
 │   Tables                  │ ── The screen ──                                                                 │
 │   Response                │   Top bar        The open request tabs, the active environment and the help key. │
 │   Query (jq)              │   Sidebar        The request tree of the collection, or the history.             │
-│   Dialogs                 │   URL card       The method (or the protocol), the address and the Send button.  │
-│   Fixed keys              │   Request pane   The parts of the request, in tabs (Params, Headers, Body,       │
-│   Symbols                 │                  Auth, Scripts, Options, Docs).                                  │
-│   Commands                │   Response pane  The response, in tabs (Body, Headers, Timing, Results).         │
-│ Functions                 │   Footer         The state on the left. On the right, the keys for the part      │
+│   Palette                 │   URL card       The method (or the protocol), the address and the Send button.  │
+│   Dialogs                 │   Request pane   The parts of the request, in tabs (Params, Headers, Body,       │
+│   Fixed keys              │                  Auth, Scripts, Options, Docs).                                  │
+│   Symbols                 │   Response pane  The response, in tabs (Body, Headers, Timing, Results).         │
+│   Commands                │   Footer         The state on the left. On the right, the keys for the part      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

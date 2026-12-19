@@ -167,7 +167,13 @@ pub(crate) fn import(file: &Path, into: &str) -> ExitCode {
             return ExitCode::from(3);
         }
     };
-    match sendito_import::write(&result, &project.coll, Some(&project.envs), into) {
+    match sendito_import::write(
+        &result,
+        &project.coll,
+        Some(&project.envs),
+        into,
+        Some(file),
+    ) {
         Ok(rep) => {
             println!(
                 "imported {} requests in {} folders into {}/ ({} collection variables, {} environments; {})",
@@ -183,6 +189,12 @@ pub(crate) fn import(file: &Path, into: &str) -> ExitCode {
             }
             for (original, renamed) in &rep.renamed_environments {
                 println!("  environment {original:?} imported as {renamed:?}");
+            }
+            for name in &rep.updated {
+                println!("  updated request {name:?} from the spec");
+            }
+            for line in &rep.needs_action {
+                println!("  {line}");
             }
             if !result.skipped.is_empty() {
                 println!("\nnot imported or changed ({}):", result.skipped.len());

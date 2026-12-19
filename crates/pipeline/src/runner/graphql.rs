@@ -43,6 +43,10 @@ pub async fn fetch_schema(
     }
     let mut ctx = ctx.clone();
     ctx.history = None;
+    ctx.profile = None;
+    ctx.audit = None;
+    ctx.production = false;
+    ctx.production_allowed = false;
     ctx.mask_echoed_secrets = false;
     let outcome = exec_http(&ctx, &request, scope, Vec::new()).await;
     let response = outcome.response?;

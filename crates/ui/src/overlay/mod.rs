@@ -9,6 +9,7 @@ pub mod env_editor;
 mod mcp_editor;
 mod palette;
 mod settings;
+pub mod theme_editor;
 pub use env_editor::{BASE_THEME, EnvEditor, EnvFocus};
 pub use mcp_editor::*;
 pub use palette::*;
@@ -24,7 +25,32 @@ pub enum ConfirmAction {
     },
     /// Send although a secret did not load (its `{{name}}` goes out as typed).
     SendMissingSecrets,
+    /// First send to a destination that is not in the trust list:
+    /// 0 = trust it and continue, 1 = cancel. A run carries the tab, the
+    /// request it asks about and the requests already skipped.
+    SendNewDestination {
+        destination: String,
+        run: Option<(u64, String, Vec<String>)>,
+    },
+    /// Production confirmation: 0 = send, 1 = cancel.
+    SendProduction {
+        confirmed: bool,
+        from_watch: bool,
+    },
+    /// Production confirmation before a new watch: 0 = start, 1 = cancel.
+    StartWatch {
+        seconds: u64,
+        options: crate::tab::WatchOptions,
+    },
+    /// Production confirmation before a run tab: 0 = start, 1 = cancel.
+    /// `skip` lists the requests the destination check already dropped.
+    StartRun {
+        tab: u64,
+        skip: Vec<String>,
+    },
     Delete(String),
+    /// Delete several marked paths (one confirm).
+    DeleteMany(Vec<String>),
     Quit,
     /// Close tab: button 0 = save, 1 = discard.
     CloseTab(u64),
@@ -41,6 +67,9 @@ pub enum ConfirmAction {
     /// 1 = keep editing.
     DialogClose,
     ClearHistory,
+    /// Load the file of tab `id` again, dropping its edits: 0 = drop,
+    /// 1 = keep editing.
+    Revert(u64),
     /// Delete the cookie with this number from the active environment's jar.
     DeleteCookie(usize),
     /// Delete every cookie of the active environment.
@@ -69,8 +98,11 @@ pub enum PromptAction {
         folder: String,
     },
     Rename(String),
+    /// `closing`: the prompt belongs to a quit in progress (see
+    /// `App::step_closing`); a cancelled prompt ends that quit.
     SaveAs {
         tab: u64,
+        closing: bool,
     },
     SaveBody,
     NewEnv,
@@ -86,6 +118,11 @@ pub enum PromptAction {
     MoveToSecret(crate::tab::Field),
     /// The value of a `$prompt` for the send that asks it.
     SendValue,
+    /// Save selected text as a snippet; the input is the name, the choices
+    /// are the language and the scope.
+    SaveSnippet {
+        body: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,6 +133,8 @@ pub enum PickAction {
     McpServer,
     McpTool,
     MoveTo(String),
+    /// Move several marked paths to the folder named by the item detail.
+    MoveMany(Vec<String>),
     Choice(crate::tab::Field),
     RequestKind,
     /// Moving the selection shows the theme (not saved); Enter applies and
@@ -104,6 +143,7 @@ pub enum PickAction {
     Theme {
         settings: bool,
     },
+    ThemeSave,
     /// The cookie jar: item i is cookie i + 1; the last item clears all.
     Cookie,
     /// Sign in to (or out of) an OAuth identity or an MCP server.
@@ -112,6 +152,16 @@ pub enum PickAction {
     },
     /// Show a saved example of the active request.
     Example,
+    /// Pick the source of a response diff: previous, example, history.
+    DiffSource,
+    /// Pick a saved example to compare with the current response.
+    DiffExample,
+    /// Pick a history entry to compare with the current response. `entries`
+    /// maps item index to (history index, ts, target) so a reload cannot
+    /// change the chosen entry.
+    DiffHistory {
+        entries: Vec<(usize, String, String)>,
+    },
     /// The OAuth identity of the request's auth; the last item opens the
     /// OAuth editor with a new identity.
     OAuthIdentity,
@@ -128,6 +178,16 @@ pub enum PickAction {
     /// 0 is [`env_editor::BASE_THEME`]. Moving the selection shows the
     /// theme; Enter puts it on the Theme line, Esc keeps the line.
     EnvTheme,
+    /// The "Copy as" picker of the value window: the item names the format
+    /// (`Value`, `jq path`, `JSON Pointer`, `JSON string`, `Base64`). The
+    /// window parks behind the picker in `App::parked_report`.
+    CopyAs,
+    /// A TLS certificate path of Settings (`id`): a folder item (`name/`,
+    /// `../`) opens that folder; a file is saved like a typed value.
+    SettingFile {
+        id: SettingId,
+        dir: std::path::PathBuf,
+    },
 }
 
 impl PickAction {
@@ -245,7 +305,10 @@ impl Picker {
         }
         self.selected().map(|i| match self.items[i].as_str() {
             env_editor::BASE_THEME => base.to_string(),
-            item => item.to_string(),
+            item => item
+                .strip_prefix(theme_editor::COPY_THEME)
+                .unwrap_or(item)
+                .to_string(),
         })
     }
 }
@@ -269,9 +332,57 @@ pub struct Confirm {
     pub action: ConfirmAction,
 }
 
+/// What happens to a tab with unsaved changes when Sendito closes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabChoice {
+    Save,
+    Discard,
+}
+
+/// The "Close tabs?" dialog: one row per tab with unsaved changes, and the
+/// choice for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirtyTabs {
+    pub rows: Vec<(u64, TabChoice)>,
+    pub sel: usize,
+}
+
+impl Confirm {
+    /// A question with the focus on its neutral button: the first whose name
+    /// starts with cancel, keep, no, back or stay. Without one, the first
+    /// button has the focus. `Enter` presses the focused button.
+    pub fn new(
+        title: impl Into<String>,
+        message: impl Into<String>,
+        buttons: Vec<String>,
+        action: ConfirmAction,
+    ) -> Self {
+        let sel = buttons
+            .iter()
+            .position(|b| {
+                let b = b.to_lowercase();
+                ["cancel", "keep", "no", "back", "stay"]
+                    .iter()
+                    .any(|p| b.starts_with(p))
+            })
+            .unwrap_or(0);
+        Self {
+            title: title.into(),
+            message: message.into(),
+            buttons,
+            sel,
+            action,
+        }
+    }
+}
+
 pub struct Report {
     pub title: String,
     pub viewer: Viewer,
+    pub value_preview: bool,
+    /// The jq path of the value in the parent body (`None` for plain text
+    /// and for a full response report).
+    pub path: Option<String>,
     /// Text copied with `y`.
     pub copy_text: String,
     /// Already on the clipboard (the button then reads "Copy again").
@@ -366,6 +477,8 @@ pub enum Overlay {
     Help(Help),
     Settings(SettingsView),
     Confirm(Confirm),
+    DirtyTabs(DirtyTabs),
+    ThemeEditor(Box<theme_editor::ThemeEditor>),
     Prompt(Prompt),
     Picker(Picker),
     Env(EnvEditor),
@@ -373,11 +486,76 @@ pub enum Overlay {
     Keymap(crate::keymap_editor::KeymapEditor),
     Import(Import),
     Report(Report),
+    Problems(ProblemsView),
+    WatchOptions(WatchOptionsView),
+}
+
+/// The watch options dialog.
+pub struct WatchOptionsView {
+    pub interval_idx: usize,
+    pub stop_on_error: bool,
+    pub stop_on_status_change: bool,
+    pub stop_on_body_change: bool,
+    pub when: TextEditor,
+    pub when_jq: TextEditor,
+    pub focus: usize,
+    pub error: Option<String>,
+}
+
+/// The interval choices of the watch options dialog.
+pub const WATCH_INTERVALS: [u64; 6] = [1, 2, 5, 10, 30, 60];
+
+impl WatchOptionsView {
+    pub fn new(interval_s: u64, opts: &crate::tab::WatchOptions) -> Self {
+        let interval_idx = WATCH_INTERVALS
+            .iter()
+            .position(|s| *s == interval_s)
+            .unwrap_or(2);
+        Self {
+            interval_idx,
+            stop_on_error: opts.stop_on_error,
+            stop_on_status_change: opts.stop_on_status_change,
+            stop_on_body_change: opts.stop_on_body_change,
+            when: TextEditor::single(&opts.when)
+                .with_placeholder("status eq 200 · jsonpath $.x eq y · changed"),
+            when_jq: TextEditor::single(&opts.when_jq).with_placeholder(".state == \"done\""),
+            focus: 0,
+            error: None,
+        }
+    }
+}
+
+/// The list of local diagnostics of a tab.
+pub struct ProblemsView {
+    pub tab_id: u64,
+    pub items: Vec<crate::diagnostics::Diagnostic>,
+    pub sel: usize,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_confirm_focuses_its_neutral_button() {
+        let sel = |buttons: &[&str]| {
+            Confirm::new(
+                "title",
+                "message",
+                buttons.iter().map(|b| b.to_string()).collect(),
+                ConfirmAction::Quit,
+            )
+            .sel
+        };
+        assert_eq!(sel(&["Delete", "Cancel"]), 1);
+        assert_eq!(sel(&["Save", "Discard", "Cancel"]), 2);
+        assert_eq!(sel(&["Discard", "Keep editing"]), 1);
+        assert_eq!(
+            sel(&["Quit"]),
+            0,
+            "without a neutral button the first has the focus"
+        );
+    }
 
     #[test]
     fn fuzzy_and_picker() {
@@ -471,6 +649,10 @@ mod tests {
             sel: 0,
             scroll: 0,
             armed: true,
+            inert: Vec::new(),
+            help: Vec::new(),
+            history_pos: None,
+            draft: None,
         };
         let v: Vec<PaletteItem> = p.visible().iter().map(|i| p.items[*i].0.clone()).collect();
         assert_eq!(
@@ -493,9 +675,67 @@ mod tests {
             sel: 0,
             scroll: 0,
             armed: true,
+            inert: Vec::new(),
+            help: Vec::new(),
+            history_pos: None,
+            draft: None,
         };
         let v = p.visible();
         assert!(v.len() >= 2);
+    }
+
+    #[test]
+    fn inert_rows_come_last() {
+        let item = |a, label: &str| (PaletteItem::Action(a), label.to_string(), String::new());
+        let mut p = Palette {
+            input: TextEditor::single(""),
+            items: vec![
+                item(crate::keymap::Action::Send, "send"),
+                item(crate::keymap::Action::Save, "save"),
+                item(crate::keymap::Action::Help, "help"),
+            ],
+            sel: 0,
+            scroll: 0,
+            armed: true,
+            inert: vec![0],
+            history_pos: None,
+            draft: None,
+            help: Vec::new(),
+        };
+        let labels = |p: &Palette| -> Vec<String> {
+            p.visible().iter().map(|i| p.items[*i].1.clone()).collect()
+        };
+        // Untouched: the help first, the inert action last.
+        assert_eq!(labels(&p), ["help", "save", "send"]);
+        // A query keeps that order: the inert action stays after the others
+        // that match as written.
+        p.input = TextEditor::single("e");
+        assert_eq!(labels(&p), ["save", "help", "send"]);
+        // A scattered match comes after a row that holds the text, even an
+        // inert one.
+        p.input = TextEditor::single("se");
+        assert_eq!(labels(&p), ["send", "save"]);
+    }
+
+    #[test]
+    fn help_rows_match_the_text_of_the_page() {
+        let item = |page, label: &str| (PaletteItem::Help(page), label.to_string(), String::new());
+        let p = Palette {
+            input: TextEditor::single("gamma"),
+            items: vec![item(0, "Help: X"), item(1, "Help: Y")],
+            sel: 0,
+            scroll: 0,
+            armed: true,
+            inert: Vec::new(),
+            history_pos: None,
+            draft: None,
+            help: vec![
+                ("X".to_owned(), "alpha beta".to_owned()),
+                ("Y".to_owned(), "beta gamma".to_owned()),
+            ],
+        };
+        let rows: Vec<String> = p.visible().iter().map(|i| p.items[*i].1.clone()).collect();
+        assert_eq!(rows, ["Help: Y"]);
     }
 
     #[test]
@@ -516,6 +756,10 @@ mod tests {
             sel: 0,
             scroll: 0,
             armed: true,
+            inert: Vec::new(),
+            help: Vec::new(),
+            history_pos: None,
+            draft: None,
         };
         let v: Vec<&str> = p.visible().iter().map(|i| p.items[*i].1.as_str()).collect();
         assert!(v.contains(&":cookies"), "{v:?}");

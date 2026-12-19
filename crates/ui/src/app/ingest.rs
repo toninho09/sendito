@@ -180,7 +180,12 @@ impl App {
                         return;
                     }
                 }
-                self.start_with_scope(scope, errors, then);
+                // Where the request goes: the first send to a destination
+                // that is not in the trust list asks first. The values are
+                // in, so the ask names the resolved destination.
+                if let Some((scope, errors, then)) = self.gate_destination(then, scope, errors) {
+                    self.start_with_scope(scope, errors, then);
+                }
             }
             AppMsg::Run { tab, event } => self.on_run(tab, *event),
             AppMsg::RunDone { tab } => self.on_run_done(tab),
@@ -469,6 +474,10 @@ impl App {
                     Err(e) => self.set_status(format!("schema: {e}"), StatusKind::Error),
                 }
             }
+            AppMsg::Profiles(list) => {
+                self.profiles = list;
+            }
+            AppMsg::Search { seq, hits, index } => self.on_search(seq, hits, index),
             AppMsg::History(h) => {
                 // Keep the selection on the same entry: new ones arrive on top.
                 let key = |e: &sendito_store::history::HistoryEntry| (e.ts.clone(), e.name.clone());
@@ -484,6 +493,18 @@ impl App {
                     .unwrap_or(0);
                 self.history_follow = true;
                 self.history = Some(h);
+                self.reset_history_selection();
+                let rows = self.history_palette_rows();
+                let palette_open = matches!(self.overlay, Some(Overlay::Palette(_)));
+                if let Some(Overlay::Palette(p)) = &mut self.overlay {
+                    p.items
+                        .retain(|(item, _, _)| !matches!(item, PaletteItem::History { .. }));
+                    p.items.extend(rows);
+                }
+                let query = self.search_query.clone();
+                if palette_open && !query.trim().is_empty() {
+                    self.schedule_search(&query);
+                }
             }
         }
     }
@@ -510,11 +531,37 @@ impl App {
     pub(super) fn on_http(&mut self, tab_id: u64, mut o: HttpOutcome) {
         let updates = o.scripts.updates();
         let mut status: Option<(String, StatusKind)> = None;
+        let mut profile_add: Option<sendito_store::profile::ProfileEntry> = None;
+        let mut profile_note: Option<(String, StatusKind)> = None;
+        // A send started by `send_opts` carries its profile snapshot; this
+        // fallback covers a response placed directly (tests, history replays).
+        let fallback_profile = if self.project.config.history.enabled {
+            self.tab()
+                .filter(|t| {
+                    t.id == tab_id
+                        && t.watch.is_none()
+                        && t.running.as_ref().is_none_or(|r| r.profile.is_none())
+                })
+                .map(|t| {
+                    let env = self.active_env.clone();
+                    let fp =
+                        sendito_core::fingerprint::request_fingerprint(&t.model, env.as_deref());
+                    let before =
+                        sendito_store::profile::summary(&self.profiles, &fp, env.as_deref());
+                    crate::tab::PendingProfile { fp, env, before }
+                })
+        } else {
+            None
+        };
         if let Some(t) = self.tab_by_id(tab_id) {
-            let elapsed_ms = t
-                .running
-                .as_ref()
-                .map(|r| r.started.elapsed().as_secs_f64() * 1000.0);
+            let (elapsed_ms, pending_profile) = match t.running.as_mut() {
+                Some(r) => (
+                    Some(r.started.elapsed().as_secs_f64() * 1000.0),
+                    r.profile.take(),
+                ),
+                None => (None, None),
+            };
+            let pending_profile = pending_profile.or(fallback_profile);
             t.running = None;
             let watch = t.watch.as_mut().map(|w| {
                 match &o.response {
@@ -573,10 +620,60 @@ impl App {
             if t.watch.is_some()
                 && o.response.is_ok()
                 && let Some(old) = &t.response
+                && !old.summary.status.is_empty()
             {
+                let diff = old
+                    .jq
+                    .is_none()
+                    .then(|| crate::viewer::WatchDiff::between(&old.body.doc, &resp.body.doc));
                 resp.keep_view_of(old);
+                resp.body.watch_diff = diff;
+            }
+            if let (Ok(r), Some(p)) = (&o.response, pending_profile)
+                && t.watch.is_none()
+            {
+                let ms = r.timing.total.as_secs_f64() * 1000.0;
+                let ms_u = ms.round() as u64;
+                profile_note = crate::app::profiles::speed_note(p.before.last, ms_u);
+                let note = profile_note.as_ref().map(|(s, _)| s.as_str());
+                resp.timing
+                    .doc
+                    .append_text(&crate::app::profiles::profile_text(&p.before, ms_u, note));
+                profile_add = Some(sendito_store::profile::ProfileEntry::new(
+                    p.fp,
+                    p.env,
+                    Some(r.status),
+                    ms_u,
+                    o.body_size,
+                ));
+            }
+            if let Some(reason) = crate::app::watch::watch_stop_reason(
+                t.watch.as_ref().map(|w| &w.options),
+                t.response.as_ref(),
+                &resp,
+                &o,
+                &o.raw_body,
+            ) {
+                t.watch = None;
+                status = Some((reason, StatusKind::Warn));
+            }
+            if let Some(prev) = crate::diff::Snapshot::from_previous_response(t.response.as_ref()) {
+                t.previous = Some(prev);
             }
             t.response = Some(resp);
+        }
+        if let Some(e) = profile_add {
+            self.profiles.push(e);
+        }
+        if let Some((note, kind)) = profile_note {
+            match &mut status {
+                None => status = Some((note, kind)),
+                Some((s, k)) if *k == StatusKind::Ok => {
+                    s.push_str(" · ");
+                    s.push_str(&note);
+                }
+                Some(_) => {}
+            }
         }
         self.apply_updates(updates);
         if let Some((s, k)) = status {

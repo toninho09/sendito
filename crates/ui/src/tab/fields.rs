@@ -22,18 +22,18 @@ pub const MCP_TABS: &[&str] = &["Tool", "Args", "Scripts", "Options", "Docs"];
 /// The tabs of a folder's settings (`folder.toml`).
 pub const FOLDER_TABS: &[&str] = &["Headers", "Auth", "Vars", "Scripts", "Docs"];
 
-pub const RESP_TABS: &[&str] = &["Body", "Headers", "Timing", "Results"];
+pub const RESP_TABS: &[&str] = &["Body", "Headers", "Timing", "Results", "Diff"];
 
 /// Response tab names: the fourth holds assertions, extracted variables and
 /// notes ("Results"); for gRPC and MCP it also holds the message log ("Log").
-pub fn resp_tab_names(kind: Kind) -> [&'static str; 4] {
+pub fn resp_tab_names(kind: Kind) -> [&'static str; 5] {
     match kind {
-        Kind::Http | Kind::Folder => ["Body", "Headers", "Timing", "Results"],
-        Kind::Grpc => ["Body", "Metadata", "Timing", "Log"],
-        Kind::Sse => ["Body", "Headers", "Timing", "Log"],
-        Kind::Ws => ["Body", "Handshake", "Timing", "Log"],
-        Kind::Mcp => ["Body", "Request", "Timing", "Log"],
-        Kind::Mqtt => ["Messages", "Connection", "Timing", "Log"],
+        Kind::Http | Kind::Folder => ["Body", "Headers", "Timing", "Results", "Diff"],
+        Kind::Grpc => ["Body", "Metadata", "Timing", "Log", "Diff"],
+        Kind::Sse => ["Body", "Headers", "Timing", "Log", "Diff"],
+        Kind::Ws => ["Body", "Handshake", "Timing", "Log", "Diff"],
+        Kind::Mcp => ["Body", "Request", "Timing", "Log", "Diff"],
+        Kind::Mqtt => ["Messages", "Connection", "Timing", "Log", "Diff"],
     }
 }
 

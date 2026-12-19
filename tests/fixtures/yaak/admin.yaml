@@ -1,0 +1,5 @@
+model: folder
+id: fld_admin
+folder_id: fld_users
+name: Admin
+sort_priority: 1.5

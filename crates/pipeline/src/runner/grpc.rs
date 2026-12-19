@@ -193,7 +193,7 @@ pub async fn exec_grpc(
             0,
             Some(msg.clone()),
         );
-        append_history(ctx, &entry);
+        append_history(ctx, &template, &entry);
         let _ = updates.send(GrpcUpdate::Error(msg.clone()));
         let _ = updates.send(GrpcUpdate::Done {
             scripts: results,
@@ -367,7 +367,7 @@ pub async fn exec_grpc(
         None
     };
     let entry = history_entry(ctx, &template, target, Some(code as i64), total, size, err);
-    write_history(ctx, &entry, None).await;
+    write_history(ctx, &template, &entry, None).await;
     let _ = updates.send(GrpcUpdate::Done {
         scripts: results,
         scope_errors,

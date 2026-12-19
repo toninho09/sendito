@@ -219,11 +219,31 @@ impl HistorySink {
     }
 }
 
+/// Where the audit log of a production environment is written.
+#[derive(Debug, Clone)]
+pub struct AuditSink {
+    pub path: PathBuf,
+    pub source: &'static str,
+}
+
+/// Where the execution profile of a normal send is written.
+#[derive(Debug, Clone)]
+pub struct ProfileSink {
+    pub path: PathBuf,
+}
+
 #[derive(Clone)]
 pub struct RunCtx {
     pub root: PathBuf,
     pub send: SendOptions,
     pub history: Option<HistorySink>,
+    pub profile: Option<ProfileSink>,
+    pub production: bool,
+    /// The user accepted a production mutation (confirmation or
+    /// `--allow-production`). A pre-request script that changes the method
+    /// to a mutating one is refused when this is false.
+    pub production_allowed: bool,
+    pub audit: Option<AuditSink>,
     pub name: String,
     pub path: Option<String>,
     pub env: Option<String>,
@@ -265,6 +285,10 @@ impl Default for RunCtx {
             root: PathBuf::new(),
             send: SendOptions::default(),
             history: None,
+            profile: None,
+            production: false,
+            production_allowed: false,
+            audit: None,
             name: String::new(),
             path: None,
             env: None,
@@ -291,10 +315,14 @@ impl RunCtx {
     /// secrets; `sendito run` can turn history and cookies off).
     pub fn of(project: &Project, name: String, path: Option<String>) -> Self {
         let c = &project.config;
+        let history = HistorySink::of(&project.root, c);
         Self {
             root: project.root.clone(),
             send: project.send_options(),
-            history: HistorySink::of(&project.root, c),
+            profile: c.history.enabled.then(|| ProfileSink {
+                path: sendito_store::profile::profile_path(&project.root),
+            }),
+            history,
             name,
             path,
             grpc_deadline_ms: c.grpc.deadline_ms,
@@ -306,6 +334,17 @@ impl RunCtx {
             responses: project.responses.clone(),
             ..Self::default()
         }
+    }
+
+    /// Marks the active environment as production and, when it is one,
+    /// enables the audit sink written by every real send.
+    pub fn set_production(&mut self, production: bool, source: &'static str) {
+        self.production = production;
+        self.production_allowed = false;
+        self.audit = production.then(|| AuditSink {
+            path: sendito_store::audit::audit_path(&self.root),
+            source,
+        });
     }
 
     /// With [`RunCtx::confine_files`], refuses each path that [`confined`]

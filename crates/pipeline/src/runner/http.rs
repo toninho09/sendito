@@ -9,6 +9,8 @@ pub struct HttpOutcome {
     pub response: Result<HttpResponse, String>,
     /// Body prepared for viewing (the response's `body` is moved here).
     pub doc: Doc,
+    /// The response body before secret masking, for watch conditions.
+    pub raw_body: Vec<u8>,
     /// Size of the body as received, in bytes.
     pub body_size: u64,
     pub scripts: ScriptResults,
@@ -200,6 +202,17 @@ pub(super) async fn exec_http_inner(
     let req = &req;
     let mut resolved = resolve_http(req, &scope, &ctx.root);
     let template = Request::Http(req.clone());
+    let pre_error = pre_error.or_else(|| {
+        (ctx.production
+            && !ctx.production_allowed
+            && sendito_core::fingerprint::needs_production_confirmation(&template))
+        .then(|| {
+            format!(
+                "{} mutates a production environment; confirmation or --allow-production is required",
+                template.badge()
+            )
+        })
+    });
     let target = match mask_request(&template, &scope) {
         Request::Http(h) => sendito_core::resolve::normalize_url(&h.url),
         _ => String::new(),
@@ -229,6 +242,7 @@ pub(super) async fn exec_http_inner(
                 resolved,
                 response: Err(message),
                 doc: Doc::default(),
+                raw_body: Vec::new(),
                 body_size: 0,
                 scripts: results,
                 scope_errors,
@@ -248,6 +262,7 @@ pub(super) async fn exec_http_inner(
                 resolved,
                 response: Err(message.clone()),
                 doc: Doc::default(),
+                raw_body: Vec::new(),
                 body_size: 0,
                 scripts: results,
                 scope_errors,
@@ -465,6 +480,7 @@ pub(super) async fn exec_http_inner(
                 resolved,
                 response: Ok(exchange.head.clone()),
                 doc: Doc::default(),
+                raw_body: Vec::new(),
                 body_size: 0,
                 scripts: results,
                 scope_errors,
@@ -473,7 +489,7 @@ pub(super) async fn exec_http_inner(
         };
     }
     let mut body_size = 0;
-    let (response, doc, hint) = match sent {
+    let (response, doc, hint, raw_body) = match sent {
         Ok(mut resp) => {
             let body = std::mem::take(&mut resp.body);
             let timing = http_timing(&resp.timing);
@@ -490,6 +506,13 @@ pub(super) async fn exec_http_inner(
                 &mut results,
                 &cookie_secrets,
             );
+            // An `[origin]` adds its `schema` assertion before the scrub:
+            // the error text may echo body secrets.
+            if let Some(check) =
+                sendito_core::schema::response_check(req.origin.as_ref(), &ctx.root, &view)
+            {
+                results.asserts.push(check);
+            }
             // `$response` reads the last response of a saved request.
             if let Some(path) = &ctx.path {
                 let kept = Cached {
@@ -538,14 +561,17 @@ pub(super) async fn exec_http_inner(
             let ct = resp.header("content-type").map(str::to_string);
             let size = body.len() as u64;
             body_size = size;
-            let (doc, kept) = tokio::task::spawn_blocking(move || {
+            let (doc, kept, raw_body) = tokio::task::spawn_blocking(move || {
                 // Mask before the cut: a secret across the cut is not kept.
                 let kept = history_body.map(|max| {
                     let masked = sendito_core::vars::scrub_bytes(&body, &history_secrets);
                     sendito_store::history::cut_body(masked.as_deref().unwrap_or(&body), max)
                 });
-                let body = sendito_core::vars::scrub_bytes(&body, &secrets).unwrap_or(body);
-                (Doc::from_bytes(body, ct.as_deref()), kept)
+                let (doc, raw_body) = match sendito_core::vars::scrub_bytes(&body, &secrets) {
+                    Some(masked) => (Doc::from_bytes(masked, ct.as_deref()), body),
+                    None => (Doc::from_bytes(body.clone(), ct.as_deref()), body),
+                };
+                (doc, kept, raw_body)
             })
             .await
             .unwrap_or_default();
@@ -567,9 +593,9 @@ pub(super) async fn exec_http_inner(
                 size,
                 None,
             );
-            write_history(ctx, &entry, response).await;
+            write_history(ctx, &template, &entry, response).await;
             let hint = diagnose::status(resp.status, &cx);
-            (Ok(resp.head), doc, hint)
+            (Ok(resp.head), doc, hint, raw_body)
         }
         Err(e) => {
             let mut secrets = http_secrets(req, &scope);
@@ -585,8 +611,8 @@ pub(super) async fn exec_http_inner(
                 0,
                 Some(msg.clone()),
             );
-            write_history(ctx, &entry, None).await;
-            (Err(msg), Doc::default(), hint)
+            write_history(ctx, &template, &entry, None).await;
+            (Err(msg), Doc::default(), hint, Vec::new())
         }
     };
     // `resolved` is only shown from here on (the Headers tab lists the
@@ -599,6 +625,7 @@ pub(super) async fn exec_http_inner(
             resolved,
             response,
             doc,
+            raw_body,
             body_size,
             scripts: results,
             scope_errors,

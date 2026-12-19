@@ -16,6 +16,7 @@ pub enum Ctx {
     Table,
     Response,
     Query,
+    Palette,
     Dialog,
 }
 
@@ -28,6 +29,7 @@ impl Ctx {
             Ctx::Table => "Params / headers / form tables",
             Ctx::Response => "Response viewer",
             Ctx::Query => "Response query bar (jq)",
+            Ctx::Palette => "Command palette",
             Ctx::Dialog => "Dialogs (environments, MCP servers, identities, import, input)",
         }
     }
@@ -41,6 +43,7 @@ impl Ctx {
             Ctx::Table => "Tables",
             Ctx::Response => "Response",
             Ctx::Query => "Query (jq)",
+            Ctx::Palette => "Palette",
             Ctx::Dialog => "Dialogs",
         }
     }
@@ -72,6 +75,7 @@ actions! {
     Cancel => "cancel", "Cancel the running request or stream";
     EndStream => "end_stream", "Finish sending on a client/bidi stream (half-close)";
     WatchToggle => "watch", "Re-send the active request on an interval (watch)";
+    CompareResponse => "compare_response", "Compare the response with a previous response, example or history entry";
     Save => "save", "Save the request to its file (asks for a name if new)";
     Quit => "quit", "Quit Sendito";
     NewRequest => "new_request", "Open a new unsaved HTTP request tab";
@@ -83,6 +87,8 @@ actions! {
     CloseTab => "close_tab", "Close the current tab";
     NextTab => "next_tab", "Next open request tab";
     PrevTab => "prev_tab", "Previous open request tab";
+    TabBack => "tab_back", "Go back to the tab you were on before";
+    TabForward => "tab_forward", "Go forward to the tab you came back from";
     TogglePin => "toggle_pin", "Pin or unpin the current tab (pinned tabs stay first)";
     FocusLeft => "focus_left", "Focus the pane to the left";
     FocusDown => "focus_down", "Focus the pane below";
@@ -100,6 +106,7 @@ actions! {
     SubTab6 => "subtab_6", "Jump to tab 6 of the focused pane";
     Palette => "palette", "Open the command palette";
     Help => "help", "Open the help: guide, tutorials, keys and functions";
+    PaneMenu => "pane_menu", "Open the commands of the focused pane in a menu (the menu of the right button)";
     Settings => "settings", "Open settings";
     SelectEnv => "select_env", "Choose the active environment";
     ManageEnvs => "manage_envs", "Edit environments and their variables";
@@ -109,6 +116,7 @@ actions! {
     Import => "import", "Import a collection or a curl command";
     ExportCurl => "export_curl", "Copy the request as curl (secrets stay {{placeholders}})";
     FormatBody => "format_body", "Pretty-print the JSON body / message";
+    ToggleComment => "comment", "Comment or uncomment the selected lines";
     ExternalEdit => "external_edit", "Edit the focused text in $VISUAL or $EDITOR";
     MoveToSecret => "move_to_secret", "Move the plain value of the focused credential field into an environment secret";
     RevealSecrets => "reveal_secrets", "Show or hide credentials typed as plain text (with Hide plain secrets on)";
@@ -129,6 +137,8 @@ actions! {
     TreeDelete => "tree_delete", "Delete the selected item (asks first)";
     TreeMove => "tree_move", "Move the selected item to another folder";
     TreeFilter => "tree_filter", "Filter the tree by name";
+    TreeToggleMark => "tree_toggle_mark", "Mark or unmark the selected tree item for bulk actions";
+    TreeClearMarks => "tree_clear_marks", "Clear the marked tree items";
     ToggleFavorite => "toggle_favorite", "Add or remove the request from the favorites";
     CursorUp => "up", "Move up";
     CursorDown => "down", "Move down";
@@ -142,6 +152,7 @@ actions! {
     Search => "search", "Search in the response";
     Filter => "filter", "Filter the response body with a jq expression";
     FilterHere => "filter_here", "Filter the body to the JSON value at the cursor";
+    InspectValue => "inspect_value", "Inspect the response value at the cursor";
     CopyPath => "copy_path", "Copy the jq path of the JSON value at the cursor";
     PrevMessage => "prev_message", "Show the previous message of a stream";
     NextMessage => "next_message", "Show the next message of a stream (the last one follows new ones)";
@@ -152,6 +163,10 @@ actions! {
     UnfoldAll => "unfold_all", "Unfold all blocks";
     ToggleWrap => "toggle_wrap", "Wrap long lines on/off";
     CopyBody => "copy_body", "Copy the response body to the clipboard";
+    SelLeft => "select_left", "Extend the selection one character left";
+    SelRight => "select_right", "Extend the selection one character right";
+    SelUp => "select_up", "Extend the selection one line up";
+    SelDown => "select_down", "Extend the selection one line down";
     SaveBody => "save_body", "Save the response body to a file";
     OpenPager => "open_pager", "Show the response text in $PAGER";
     ScrollLeft => "scroll_left", "Scroll left";
@@ -171,12 +186,14 @@ actions! {
     JqHistoryPrev => "jq_history_prev", "Show the previous jq expression used in the tab";
     JqHistoryNext => "jq_history_next", "Show the next jq expression used in the tab";
     JqBypass => "jq_bypass", "Show the body without the jq filter while you type (again: filter on)";
+    PaletteHistoryPrev => "palette_history_prev", "Show the previous command used in the palette";
+    PaletteHistoryNext => "palette_history_next", "Show the next command used in the palette";
     DialogConfirm => "dialog_confirm", "Save the dialog (environments, MCP servers, identities), import, or confirm an input dialog from any field";
     DialogNew => "dialog_new", "New environment, MCP server or identity in its editor";
     DialogDelete => "dialog_delete", "Delete the table row or the list entry of an editor";
     DialogPrevEnv => "dialog_prev_env", "Previous environment in the environment editor";
     DialogNextEnv => "dialog_next_env", "Next environment in the environment editor";
-    DialogBrowse => "dialog_browse", "Choose a theme or a file in the environment editor (Theme, .env file or a file value)";
+    DialogBrowse => "dialog_browse", "Choose a theme or a file (theme picker, .env file, a file value, a TLS certificate path in Settings)";
     DialogTest => "dialog_test", "Test the MCP server in the MCP server editor";
     DialogSignIn => "dialog_sign_in", "Sign in with the identity in the OAuth identity editor";
 }
@@ -364,6 +381,7 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (Cancel, Global, Both, &["ctrl+w x"]),
         (EndStream, Global, Both, &["ctrl+w d"]),
         (WatchToggle, Global, Both, &["ctrl+w m"]),
+        (CompareResponse, Global, Both, &["ctrl+w D"]),
         (Save, Global, Both, &["ctrl+s", "ctrl+w s"]),
         (Quit, Global, Both, &["ctrl+w q", "ctrl+q"]),
         (NewRequest, Global, Both, &["ctrl+n", "ctrl+w t"]),
@@ -375,6 +393,8 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (CloseTab, Global, Both, &["ctrl+w c"]),
         (NextTab, Global, Both, &["ctrl+w n", "ctrl+pagedown"]),
         (PrevTab, Global, Both, &["ctrl+w p", "ctrl+pageup"]),
+        (TabBack, Global, Both, &["alt+left"]),
+        (TabForward, Global, Both, &["alt+right"]),
         (TogglePin, Global, Both, &["ctrl+w P"]),
         (ToggleFavorite, Global, Both, &["ctrl+w F"]),
         (FocusLeft, Global, Both, &["ctrl+w h", "ctrl+w left"]),
@@ -391,8 +411,9 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (SubTab4, Global, Both, &["alt+4"]),
         (SubTab5, Global, Both, &["alt+5"]),
         (SubTab6, Global, Both, &["alt+6"]),
-        (Palette, Global, Both, &["ctrl+p"]),
+        (Action::Palette, Global, Both, &["ctrl+p"]),
         (Help, Global, Both, &["f1", "ctrl+w ?"]),
+        (PaneMenu, Global, Both, &["ctrl+w space"]),
         (Settings, Global, Both, &["ctrl+w ,"]),
         (SelectEnv, Global, Both, &["f4", "ctrl+w v"]),
         (ManageEnvs, Global, Both, &["ctrl+w V"]),
@@ -402,6 +423,7 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (Import, Global, Both, &["ctrl+w i"]),
         (ExportCurl, Global, Both, &["ctrl+w u"]),
         (FormatBody, Global, Both, &["ctrl+w f"]),
+        (ToggleComment, Global, Both, &["ctrl+w /"]),
         (ExternalEdit, Global, Both, &["ctrl+w O"]),
         (MoveToSecret, Global, Both, &["ctrl+w K"]),
         (RevealSecrets, Global, Both, &["ctrl+w *"]),
@@ -424,6 +446,8 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (TreeDelete, Tree, Both, &["delete", "x"]),
         (TreeMove, Tree, Both, &["m"]),
         (TreeFilter, Tree, Both, &["/"]),
+        (TreeToggleMark, Tree, Both, &["space"]),
+        (TreeClearMarks, Tree, Both, &["c"]),
         (ToggleFavorite, Tree, Both, &["f"]),
         (CursorUp, Tree, Conventional, &["up"]),
         (CursorUp, Tree, Vim, &["k", "up"]),
@@ -447,6 +471,10 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (Top, Response, Vim, &["g g", "home"]),
         (Bottom, Response, Conventional, &["end", "ctrl+end"]),
         (Bottom, Response, Vim, &["G", "end"]),
+        (SelLeft, Response, Conventional, &["shift+left"]),
+        (SelRight, Response, Conventional, &["shift+right"]),
+        (SelUp, Response, Conventional, &["shift+up"]),
+        (SelDown, Response, Conventional, &["shift+down"]),
         (ScrollLeft, Response, Conventional, &["left"]),
         (ScrollLeft, Response, Vim, &["h", "left"]),
         (ScrollRight, Response, Conventional, &["right"]),
@@ -459,6 +487,7 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (Filter, Response, Vim, &["J"]),
         (FilterHere, Response, Both, &["f"]),
         (CopyPath, Response, Both, &["Y"]),
+        (InspectValue, Response, Both, &["v"]),
         (PrevMessage, Response, Both, &["["]),
         (NextMessage, Response, Both, &["]"]),
         (SearchNext, Response, Both, &["n", "f3"]),
@@ -478,6 +507,8 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (JqHistoryPrev, Query, Both, &["up"]),
         (JqHistoryNext, Query, Both, &["down"]),
         (JqBypass, Query, Both, &["ctrl+r"]),
+        (PaletteHistoryPrev, Ctx::Palette, Both, &["ctrl+up"]),
+        (PaletteHistoryNext, Ctx::Palette, Both, &["ctrl+down"]),
         (NextCell, Table, Both, &["enter"]),
         (ToggleRow, Table, Both, &["ctrl+t"]),
         (DeleteRow, Table, Both, &["ctrl+d"]),
@@ -596,6 +627,26 @@ impl Keymap {
             ModeSet::Vim => vim,
             ModeSet::Conventional => !vim,
         }
+    }
+
+    /// The actions bound in `ctxs` in the mode, one each, in table order.
+    pub fn actions_in(&self, ctxs: &[Ctx], vim: bool) -> Vec<Action> {
+        let mut out = Vec::new();
+        for b in &self.bindings {
+            if ctxs.contains(&b.ctx) && Self::applies(b, vim) && !out.contains(&b.action) {
+                out.push(b.action);
+            }
+        }
+        out
+    }
+
+    /// The first key of an action in one context, as a chord: what a menu
+    /// sends to run the action as its key would.
+    pub fn chord_in(&self, ctx: Ctx, action: Action, vim: bool) -> Option<Chord> {
+        self.bindings
+            .iter()
+            .filter(|b| b.ctx == ctx && b.action == action && Self::applies(b, vim))
+            .find_map(|b| b.keys.first()?.0.first().copied())
     }
 
     /// Looks up a key sequence in the given contexts (first match wins).
@@ -777,8 +828,10 @@ pub fn menu_entry(a: Action) -> (MenuGroup, &'static str) {
         Cancel => (G::Request, "cancel"),
         EndStream => (G::Request, "end stream"),
         WatchToggle => (G::Request, "watch"),
+        CompareResponse => (G::Request, "compare response"),
         Save => (G::Request, "save"),
         FormatBody => (G::Request, "format body"),
+        ToggleComment => (G::Request, "comment"),
         ExternalEdit => (G::Request, "edit in $EDITOR"),
         MoveToSecret => (G::Request, "move to secret"),
         RevealSecrets => (G::Request, "show secrets"),
@@ -790,6 +843,7 @@ pub fn menu_entry(a: Action) -> (MenuGroup, &'static str) {
         NewMqttRequest => (G::Tabs, "new MQTT"),
         NewMcpRequest => (G::Tabs, "new MCP"),
         NextTab | PrevTab => (G::Tabs, "next / previous"),
+        TabBack | TabForward => (G::Tabs, "back / forward"),
         CloseTab => (G::Tabs, "close"),
         TogglePin => (G::Tabs, "pin"),
         ToggleFavorite => (G::Request, "favorite"),
@@ -807,13 +861,55 @@ pub fn menu_entry(a: Action) -> (MenuGroup, &'static str) {
         Import => (G::Open, "import"),
         Settings => (G::App, "settings"),
         Help => (G::App, HELP_LABEL),
+        PaneMenu => (G::App, "pane commands"),
         Quit => (G::App, "quit"),
+        // The commands of the panes and the dialogs: they have no Ctrl+W key,
+        // so the Ctrl+W menu never lists them. The menu of the right button does.
+        Palette => (G::App, "command palette"),
+        PickValue => (G::App, "pick value"),
+        TreeOpen => (G::App, "open / fold"),
+        TreeExpand => (G::App, "expand"),
+        TreeCollapse => (G::App, "collapse"),
+        TreeNewRequest => (G::App, "new request here"),
+        TreeNewFolder => (G::App, "new folder"),
+        TreeRename => (G::App, "rename"),
+        TreeFolderSettings => (G::App, "folder settings"),
+        TreeRunFolder => (G::App, "run folder"),
+        TreeDuplicate => (G::App, "duplicate"),
+        TreeDelete => (G::App, "delete"),
+        TreeMove => (G::App, "move"),
+        TreeFilter => (G::App, "filter"),
+        TreeToggleMark => (G::App, "mark"),
+        TreeClearMarks => (G::App, "clear marks"),
+        ViewPretty => (G::App, "pretty view"),
+        ViewRaw => (G::App, "raw view"),
+        ViewHex => (G::App, "hex view"),
+        Search => (G::App, "search"),
+        Filter => (G::App, "jq filter"),
+        FilterHere => (G::App, "filter here"),
+        CopyPath => (G::App, "copy jq path"),
+        PrevMessage => (G::App, "previous message"),
+        NextMessage => (G::App, "next message"),
+        SearchNext => (G::App, "next match"),
+        SearchPrev => (G::App, "previous match"),
+        FoldToggle => (G::App, "fold / unfold"),
+        FoldAll => (G::App, "fold all"),
+        UnfoldAll => (G::App, "unfold all"),
+        ToggleWrap => (G::App, "wrap"),
+        CopyBody => (G::App, "copy body"),
+        SaveBody => (G::App, "save body"),
+        OpenPager => (G::App, "open in $PAGER"),
+        ToggleRow => (G::App, "toggle row"),
+        DeleteRow => (G::App, "delete row"),
         other => (G::App, other.description()),
     }
 }
 
 /// The label of the help key in the footer, the top bar and the Ctrl+W menu.
 pub const HELP_LABEL: &str = "help";
+
+/// The label of the menu key (`Ctrl+P`) in the top bar.
+pub const MENU_LABEL: &str = "menu";
 
 /// Keys handled directly by widgets (not remappable), documented in help and KEYMAP.md.
 pub const FIXED_KEYS: &[(&str, &str, &str)] = &[
@@ -841,7 +937,12 @@ pub const FIXED_KEYS: &[(&str, &str, &str)] = &[
     (
         "Text editing",
         "Esc",
-        "Leave the editor (focus goes to the tab bar)",
+        "Leave the editor (focus goes to the tab bar); in the find bar, close it",
+    ),
+    (
+        "Text editing",
+        "Ctrl+F",
+        "Find and replace in a multi-line editor (the body, a script): the query with its match count; Enter next, Shift+Enter previous, Alt+C match case, Ctrl+R show the replace field, Alt+R / Alt+A replace this / all matches",
     ),
     (
         "Text editing",
@@ -873,6 +974,11 @@ pub const FIXED_KEYS: &[(&str, &str, &str)] = &[
         "History (sidebar)",
         "Ctrl+Enter / F5",
         "Resend the entry (opens a copy and sends it)",
+    ),
+    (
+        "History (sidebar)",
+        "/",
+        "Filter history by method, status, name, target or environment",
     ),
     ("History (sidebar)", "s", "Save the entry to the tree"),
     ("History (sidebar)", "F7", "Back to the tree"),
@@ -926,20 +1032,39 @@ pub const FIXED_KEYS: &[(&str, &str, &str)] = &[
     ),
     ("Vim mode", "v  V", "Visual / visual line; then d, y, c"),
     ("Vim mode", ":", "Command palette in command mode"),
-    ("Vim mode", "/", "Search (response) or filter (tree)"),
+    (
+        "Vim mode",
+        "/",
+        "Search in the response or in a multi-line editor, or filter the tree",
+    ),
     (
         "Mouse",
         "Click",
         "Focus panes, select rows, switch and close tabs, press buttons",
     ),
     ("Mouse", "Double-click", "Open a request from the tree"),
+    (
+        "Mouse",
+        "Right click",
+        "Open the commands of the pane or the dialog under the pointer in a menu",
+    ),
     ("Mouse", "Drag a tree item onto a folder", "Move it"),
+    (
+        "Mouse",
+        "Drag a scrollbar thumb",
+        "Scroll the sidebar tree or the response; a click on the track pages",
+    ),
     (
         "Mouse",
         "Drag a pane border",
         "Resize the sidebar or the request/response split",
     ),
     ("Mouse", "Wheel", "Scroll the pane under the pointer"),
+    (
+        "Mouse",
+        "Shift+Wheel, horizontal wheel",
+        "Scroll the response sideways (while it does not wrap)",
+    ),
 ];
 
 /// Symbols used on screen, listed in the help and KEYMAP.md.

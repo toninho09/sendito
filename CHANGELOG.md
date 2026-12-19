@@ -1,5 +1,157 @@
 # Changelog
 
+## 0.4.1 — 2026-12-19
+
+### Quality-of-life
+
+* Apifox exports import: an OpenAPI document with the `x-apifox-folder` or
+  `x-apifox-project` extension is recognized as Apifox, the folder chain of
+  each operation comes from `x-apifox-folder` (an operation without it stays
+  at the root and its tags are ignored), and the `api.environments.json`
+  file next to the spec becomes selectable environments. A document without
+  the extensions imports as plain OpenAPI as before.
+* Hoppscotch collections import: an exported collection document (one
+  collection, a list, or the `v`-numbered export) becomes requests, nested
+  folders, descriptions, saved examples and basic/bearer/API-key auth, and
+  an exported environment file becomes a selectable environment.
+  `<<var>>` templates become `{{var}}` templates. GraphQL requests, requests
+  without an endpoint, binary bodies, file parts and other auth kinds are
+  listed under "not imported" with the reason.
+* Thunder Client collections import: a `thunder-tests/` directory, a
+  `thunderCollection.json` file or an exported document becomes requests,
+  folders, descriptions and basic/bearer/API-key auth; the sibling
+  `thunderEnvironment.json` becomes selectable environments with the default
+  one first. Scriptless tests and pre-request scripts are listed under
+  "not imported" with the reason.
+* Yaak workspaces import: a directory of synced `*.yaml` files or an exported
+  JSON document becomes requests, nested folders in `sort_priority` order,
+  descriptions and basic/bearer/API-key auth, with the JSON, raw, GraphQL,
+  form and multipart bodies. The workspace environment fills the collection
+  variables and the others become selectable environments. gRPC and WebSocket
+  requests, binary bodies and other auth kinds are listed under "not
+  imported" with the reason.
+* A request with an `[origin]` table validates every response against its
+  OpenAPI operation: the body is checked against the schema of the status
+  code and media type the spec describes, and the result is a `schema`
+  assertion in the Results tab. The spec is read again on every send, and a
+  failed check fails `sendito run` (exit 1) and appears in the reports.
+* An OpenAPI/Swagger import writes an `[origin]` table (spec file, method,
+  path, `operationId`) into each HTTP request. Importing the same file again
+  updates the requests it still has — the generated URL, params, headers and
+  body follow the spec while the rest of the file keeps the user's edits —
+  and the report lists the requests the spec dropped under "Needs action".
+* The command palette remembers the commands it ran in a session: `Ctrl+Up` brings the previous entry
+  back, `Ctrl+Down` walks forward and restores the draft. The history keeps the last 100 entries in
+  memory only.
+* A rejected jq filter underlines the rejected piece of the expression in the query bar (jaq reports the
+  position on the printed caret line), so the mistake is visible without reading the error text.
+* Durations read as people read them: a 90 second response shows `1m 30.0 s` instead of `90000 ms` on the
+  request tab, the Timing tab and the footer. Below one second the text stays (`5.0 ms`, `900 ms`). The
+  live counter on the Send button keeps its three decimals, and the CLI output is unchanged.
+* The first send to a destination that is not in the trust list (`[trust]` of the global config) opens a
+  "Confirm destination" dialog with the resolved host, port and TLS (or the MCP server command);
+  `Cancel` is preselected, `Send` saves the destination and sends. Watch repeats and run tabs share the
+  ask; in a run tab `Cancel` drops that request from the run. Turn it off with `ui.confirm_destination`.
+* `C` in the value window (`v`) opens the "Copy as" picker: copy the value as a jq path, a JSON
+  Pointer (RFC 6901), a JSON string literal or Base64. `Esc` goes back to the window.
+* `F2` on a TLS path row of Settings (CA certificates, Client certificate,
+  Client key) opens the folder picker; the picked path saves like a typed
+  value.
+* A click on a Lua script error line in the response opens the Scripts tab on
+  the Lua editor at that line; a script inherited from a folder says where it
+  comes from. Script errors now name the phase: `request pre script:3: boom`.
+* Compare responses with `Ctrl+W D` or `:diff [previous|example|history]`; the
+  new **Diff** response tab shows status, time, size, header changes and a
+  unified body diff.
+* `:watchset` opens watch options (interval presets, stop on error, status or
+  body change, assertion and jq stop conditions). `sendito watch <request>`
+  repeats an HTTP request in the CLI with `--when`, `--when-jq`, `--exec` and
+  `--exit-on-match`.
+* The command palette searches the collection: request fields, folder settings,
+  environments (non-secret plain values), examples, snippets, descriptions and
+  history responses (masked and bounded), with `@body`, `@header`, `@script`,
+  `@env`, `@folder`, `@desc`, `@example`, `@history` and `@snippet` prefixes.
+* TLS uses the `aws-lc-rs` crypto backend in rustls (replacing `ring`), for
+  HTTP, gRPC, WebSocket and MQTT connections.
+* Local diagnostics after a typing pause (JSON, GraphQL, Lua, JSONPath, XPath,
+  regex, jq bar and placeholders) with a Problems list and jump; `Ctrl+W /` or
+  `:comment` comments/uncomments selected lines in GraphQL and Lua.
+* Execution profiles per request fingerprint show the median and a sparkline in
+  Timing and note runs that are slower or faster than the last one.
+* Environments can set `production = true`: HTTP mutations ask for confirmation
+  in the TUI and need `--allow-production` in `run`/`watch`/`serve`; every send
+  is written to `.sendito/audit.jsonl`.
+* Multi-selection in the tree (`Space` marks, `c` clears): bulk delete, move,
+  duplicate, favorite, run and copy as curl.
+* Request tabs show the last status code (or ok/error glyph) and duration.
+* `sendito list`, `sendito show` and `sendito help`; `sendito run` adds
+  `--only-failed <report.json>` and `--changed [REF]`.
+* `:savesnippet [name]` saves the selected text as a project or global snippet.
+
+### Terminal UI
+
+* Select text in the response tabs and in the value window: drag with the
+  mouse or use `Shift+↑/↓/←/→`; `y` copies the selection (the whole text
+  when nothing is selected), `Esc` clears it and the footer counts it.
+* Insert saved snippets with `@snippet`. Use `Tab` to move between fields.
+* Copy and edit a theme with `:theme new`. Preview colors before saving.
+
+* A right click opens a menu at the pointer with the commands of the pane or
+  the dialog under it, each with its key: the commands of the pane first, then
+  the global ones by `Ctrl+W` group, under the title of the group. The menu
+  lists only the commands that apply where it opens, skips the titles with
+  `↑` `↓`, and scrolls when it is longer than its box. The right click focuses
+  and selects as a click does, without acting. `Enter` runs, `Esc` or a click
+  outside closes; outside a pane, the right click opens the palette.
+* The key hints and the `Ctrl+W` box list only the commands that apply now,
+  as that menu does: no `save` for a clean request, no `cancel` when nothing
+  runs, so the next hint moves up.
+* In the menu of the tree, `n new request here` creates the file in the
+  selected folder; the global `new HTTP`, `new gRPC`, ... open an unsaved tab.
+* `Ctrl+W Space` opens the menu of the focused pane at the top left of the
+  pane, the same menu as the right click.
+* The command palette lists the help first, then cancel while a request runs,
+  then the commands of the focused pane and the rest by `Ctrl+W` group. The
+  actions that do nothing now come last, dim; `Enter` on one of them closes
+  the palette and says why.
+* The palette lists a `Help: <page>` row for each page of the help. A word of
+  the page text finds the row; `Enter` opens the page.
+* A confirm question starts with the focus on its neutral button (Cancel, Keep
+  editing), not on the action it asks about.
+* The `ui.reopen_tabs` setting (default on) restores the open tabs and
+  drafts of the last session at start; off, the layout stays and the tabs do
+  not reopen.
+* History rows show the age of the request (`just now`, `3 min`, `2 h`),
+  and `HH:MM:SS` from 24 h on.
+* The Cancel button shows the elapsed time with milliseconds (`12.345 s`,
+  `1m 05.123 s`).
+* The top bar ends with the key caps `Ctrl+P menu` and `Ctrl+Q quit`; a click
+  on each runs it. On a narrow bar the `quit` key drops out first, then `menu`.
+* Shift with the wheel, or the horizontal wheel, scrolls the response sideways
+  while it does not wrap.
+* The scrollbars of the sidebar tree and of the response take the mouse: drag
+  the thumb to scroll, click the track to page towards the click.
+* `Alt+Left` and `Alt+Right` go back and forward between the tabs you visited.
+* `Ctrl+Q` with unsaved tabs opens a "Close tabs?" dialog: one row per tab,
+  with `save` or `discard` for each. A tab without a file asks for its name
+  first. The dialog notes the tabs that still run.
+* The terminal bell rings when a request runs for `[ui] bell_after_s`
+  seconds (default 10, also in Settings), once per request; `0` turns it off.
+* Sendito looks at the disk every 2 seconds. A request file written by
+  another program reloads in a clean tab; a dirty tab keeps its edits and
+  the status line says that its file changed (`:revert` loads the file
+  again, `Ctrl+S` overwrites it). A file that does not parse says why. When
+  several files change at once, one message lists them all. A config file
+  or a theme written outside applies without a restart.
+* `Ctrl+F` (or `/` in vim normal mode) finds and replaces in a multi-line
+  editor: a bar under the editor with the match count, `Enter` / `Shift+Enter`
+  for the next and previous match, `Alt+C` for the case, `Ctrl+R` for the
+  replacement field, `Alt+R` / `Alt+A` to replace this or every match.
+* `contrast-light` is a built-in theme with a white background and dark accents.
+* Press `v` to inspect the response value at the cursor in a separate window.
+* Search history with `/` in the History sidebar or `@history` in the command palette.
+* HTTP Watch marks changes between successive JSON responses.
+
 ## 0.4.0 — 2026-11-27
 
 ### MCP server for agents

@@ -12,6 +12,7 @@ mod complete;
 mod dialog;
 mod editor;
 mod kit;
+mod menu;
 mod overlay;
 mod request;
 mod response;
@@ -25,6 +26,7 @@ use chrome::*;
 use complete::*;
 
 use kit::*;
+use menu::*;
 use overlay::*;
 use request::*;
 use response::*;
@@ -40,6 +42,7 @@ pub use kit::short_method;
 
 pub fn draw(app: &mut App, f: &mut Frame) {
     app.hits.clear();
+    app.scroll_bars.clear();
     app.areas.caret = None;
     let area = f.area();
     app.size = (area.width, area.height);
@@ -114,6 +117,25 @@ pub fn draw(app: &mut App, f: &mut Frame) {
     if !zoom_side {
         draw_main(app, buf, main, &theme);
     }
+    // The scrollbars take the mouse after the panes that drew them.
+    let bars: Vec<(Rect, Rect, ScrollId)> = app
+        .scroll_bars
+        .iter()
+        .filter_map(|sb| {
+            thumb(sb.outer, sb.pos, sb.len, sb.view).map(|(off, size)| {
+                let x = sb.outer.x + sb.outer.width - 1;
+                (
+                    Rect::new(x, sb.outer.y + 1, 1, sb.outer.height - 2),
+                    Rect::new(x, sb.outer.y + 1 + off as u16, 1, size as u16),
+                    sb.id,
+                )
+            })
+        })
+        .collect();
+    for (track, thumb, id) in bars {
+        app.hits.push((track, Hit::ScrollTrack(id)));
+        app.hits.push((thumb, Hit::ScrollThumb(id)));
+    }
     if app.overlay.is_none() {
         draw_complete(app, buf, area, &theme);
     }
@@ -125,6 +147,8 @@ pub fn draw(app: &mut App, f: &mut Frame) {
     if app.overlay.is_some() {
         cursor = draw_overlay(app, buf, area, &theme);
     }
+    // Over the panes and over a dialog.
+    draw_context_menu(app, buf, body, &theme);
     if let Some((x, y)) = cursor {
         f.set_cursor_position((x, y));
     }

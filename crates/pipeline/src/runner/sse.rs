@@ -67,6 +67,8 @@ pub async fn exec_sse(
     request.common.scripts.lua_pre.clear();
     let mut opening_ctx = ctx.clone();
     opening_ctx.history = None;
+    opening_ctx.profile = None;
+    opening_ctx.audit = None;
     opening_ctx.send.default_timeout = Duration::from_millis(ctx.sse_timeout_ms);
     // A stream that stops has no timeout of its own: the opening has one.
     let cx = diagnose::Context {
@@ -236,7 +238,7 @@ pub async fn exec_sse(
         size,
         error.clone(),
     );
-    write_history(ctx, &entry, None).await;
+    write_history(ctx, &template, &entry, None).await;
     let _ = updates
         .send(SseUpdate::Done {
             events,

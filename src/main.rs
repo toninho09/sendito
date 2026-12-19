@@ -57,6 +57,9 @@ fn main() -> ExitCode {
             delay_ms,
             prompts,
             data,
+            allow_production,
+            only_failed,
+            changed,
         }) => {
             let flags = RunFlags {
                 env,
@@ -72,9 +75,38 @@ fn main() -> ExitCode {
                 delay_ms,
                 prompts,
                 data,
+                allow_production,
+                only_failed,
+                changed,
             };
             rt.block_on(run_entry(&request, flags))
         }
+        Some(Cmd::Watch {
+            request,
+            env,
+            interval,
+            when,
+            when_jq,
+            exec,
+            exit_on_match,
+            allow_production,
+            allow_unresolved,
+            prompts,
+        }) => rt.block_on(watch_cmd(
+            &request,
+            env,
+            interval,
+            when,
+            when_jq,
+            exec,
+            exit_on_match,
+            allow_production,
+            allow_unresolved,
+            prompts,
+        )),
+        Some(Cmd::List { path, json }) => list_cmd(path, json),
+        Some(Cmd::Show { request, env, json }) => show_cmd(&request, env, json),
+        Some(Cmd::Help { topic }) => help_cmd(topic.as_deref()),
         Some(Cmd::Curl {
             request,
             env,
@@ -105,6 +137,7 @@ fn main() -> ExitCode {
             no_send,
             no_history,
             no_cookies,
+            allow_production,
         }) => rt.block_on(serve(
             path,
             ServeFlags {
@@ -114,6 +147,7 @@ fn main() -> ExitCode {
                 no_send,
                 no_history,
                 no_cookies,
+                allow_production,
             },
         )),
         Some(Cmd::Mcp { cmd }) => rt.block_on(mcp(cmd)),

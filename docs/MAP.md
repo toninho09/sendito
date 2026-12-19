@@ -29,7 +29,7 @@ the file, so you can jump straight to it.
 | `sendito-mqtt` | `crates/mqtt/` | MQTT v3.1.1 and v5 sessions, subscriptions, publishes, Last Will | `crates/mqtt/src/lib.rs::open` |
 | `sendito-mcp` | `crates/mcp/` | JSON-RPC client, transports, kept sessions, MCP OAuth | `crates/mcp/src/lib.rs::perform` |
 | `sendito-store` | `crates/store/` | Everything on disk: collection, config, env, history, cookies, session, themes | `crates/store/src/lib.rs` |
-| `sendito-import` | `crates/import/` | Postman, Insomnia, Bruno, curl, `.http` | `crates/import/src/lib.rs` |
+| `sendito-import` | `crates/import/` | Postman, Insomnia, Bruno, Thunder Client, Yaak, curl, `.http` | `crates/import/src/lib.rs` |
 | `sendito-pipeline` | `crates/pipeline/` | The send pipeline the TUI and `sendito run` share (`runner/`: one module per protocol plus project, scope, OAuth and history), the response document model, and the protocol types the TUI reads (`http`, `grpc`, `ws`, `mcp` re-exports) | `crates/pipeline/src/runner/http.rs::exec_http` |
 | `sendito-ui` | `crates/ui/` | ratatui app, drawing, overlays, key map, theme registry. Depends on protocols only through `sendito-pipeline` | `crates/ui/src/lib.rs::run` |
 | `sendito-widgets` | `crates/widgets/` | Widgets with no app state: text editor, editable table, list movement, Markdown preview, icons, color themes | `crates/widgets/src/lib.rs` |
@@ -43,6 +43,7 @@ model carries no serialization logic on purpose.
 | What | File |
 |---|---|
 | `Request`, `HttpRequest`, `GrpcRequest`, `WebSocketRequest`, `SseRequest`, `MqttRequest`, `McpRequest`, auth kinds, body kinds, rows | `crates/core/src/model.rs` |
+| Destination of a request (scheme, host, port, command; every kind) | `crates/core/src/destination.rs`; the trust list and the ask in `crates/ui/src/app/destination.rs` |
 | Fields every request kind has (scripts, description): one place in the model and one read in the parser | `crates/core/src/model.rs::RequestCommon`, `crates/store/src/request_file.rs::common` |
 | Parse and canonical write of `<name>.toml` | `crates/store/src/request_file.rs` |
 | Folder settings: parse and write `folder.toml`, the chain of a request | `crates/store/src/folder.rs`, `crates/store/src/collection.rs::chain` |
@@ -79,6 +80,7 @@ here.
 | Folder inheritance (auth, headers, variables, scripts) | `crates/core/src/inherit.rs::apply` | `var_layers`; applied once per send by `crates/pipeline/src/runner/scope.rs::with_folders` |
 | Completion shape of a message or tool input | `crates/core/src/complete.rs` | Shared by gRPC and MCP editors |
 | A sample value from a JSON Schema (MCP argument template, OpenAPI bodies) | `crates/core/src/json_schema.rs` | `sample`, `object_template` |
+| The `schema` assertion of an `[origin]` request (body vs the OpenAPI operation) | `crates/core/src/schema.rs::response_check` | Spec read per send; `to_2020_12` converts 3.0 keywords; runs in `crates/pipeline/src/runner/http.rs` before the assert scrub |
 | Sent pipeline (scope → pre → resolve → send → extract/assert → history) | `crates/pipeline/src/runner/` | Used identically by the TUI and `sendito run` |
 | Why a send failed and what to change (`Hint`, `Context`; the one place that reads an error text) | `crates/pipeline/src/diagnose.rs` | Each runner calls a classifier where it turns an error into text (`runner/http.rs::http_hint`, the `fail` closures, the `Done` updates); `Suite` entries and the JSON report carry `hint`; the TUI shows `short` in the status line and `fix` in the pane (`crates/ui/src/app/ingest.rs`, `text.rs::short_error` / `explain_error`) |
 
@@ -211,6 +213,7 @@ Every file here is documented in
 | Environments, four secret sources, keychain, secret files | `crates/store/src/env.rs` | `EnvFile`, `VarSource`, `Envs`, `OsKeychain`, `MemoryKeychain` |
 | History (`history.jsonl`, masked, trimmed) | `crates/store/src/history.rs::append` | `load`, `clear`; HTTP responses in `history/`: `append_with_response`, `load_response` (written by `crates/pipeline/src/runner/record.rs::write_history`, shown by `crates/ui/src/app/history.rs`) |
 | Session restore (`session.toml`) | `crates/store/src/session.rs` | Open tabs, drafts, pinned tabs, layout, environment, favorites |
+| Files changed by other programs while Sendito runs | `crates/store/src/watch.rs` | `now` stamps the request files, the config files and the themes; `crates/ui/src/app/external_changes.rs` compares them every 2 s and reloads a clean tab, warns for a dirty one, applies a config change |
 | Cookie jar (RFC 6265, PSL, `0600`, cross-process lock) | `crates/store/src/cookies.rs` | `request`, `store_response`, `describe`, `delete`, `clear` |
 | Debug log (`--debug`, `:debug`): start, stop, one line per entry, panic hook | `crates/store/src/debug_log.rs` | `start`, `stop`, `log`, `install_panic_hook`; send lines from `crates/pipeline/src/runner/record.rs::log_send`, status lines from `crates/ui/src/app/mod.rs::set_status`, CLI lines from `src/cli/mod.rs::say` |
 | Durable writes and cross-process locks | `crates/store/src/fsio.rs` | `write_atomic`, `write_private`, `with_lock`, `with_dir_lock` |
@@ -231,8 +234,11 @@ Tests: corpus cookie cases, `tests/integration.rs` (secret hygiene),
 | curl export | `crates/import/src/curl.rs::export` | Secret placeholders unless `include_secrets` |
 | `.http` export | `crates/import/src/http_file.rs::export` | Boundary escalation, `< path` file bodies |
 | `.http` import | `crates/import/src/http_file.rs::import`, `import_path` | `http-client.env.json` environments |
-| OpenAPI 3.x and Swagger 2.0 import | `crates/import/src/openapi.rs::import` | YAML read by `crates/import/src/lib.rs::import_path`; bodies from `crates/core/src/json_schema.rs::sample` |
+| OpenAPI 3.x and Swagger 2.0 import | `crates/import/src/openapi.rs::import` | YAML read by `crates/import/src/lib.rs::import_path`; bodies from `crates/core/src/json_schema.rs::sample`; Apifox folders from `x-apifox-folder` (`is_apifox`), environments from the sibling `api.environments.json` |
 | HAR import | `crates/import/src/har.rs::import` | Read by `crates/import/src/lib.rs::import_json` (`log.entries`) |
+| Thunder Client collection | `crates/import/src/thunder_client.rs::import` | The `thunderCollection.json` array, the export document and `thunderEnvironment.json` |
+| Hoppscotch collection | `crates/import/src/hoppscotch.rs::import_collection` | `v`-numbered document, `authType` auth, `body.contentType`; environments are separate exports (`import_environment`) |
+| Yaak workspace | `crates/import/src/yaak.rs::import_dir`, `import_export` | One resource per `*.yaml` file (`model:` tag), the export document (camelCase keys), `sort_priority` order |
 | Import/report dialogs in the UI | `crates/ui/src/overlay/mod.rs::{Import, Report}` | `crates/ui/src/app/import_export.rs` opens them |
 
 Tests: `tests/integration.rs` (32-request Postman fixture, curl → request →
@@ -250,6 +256,7 @@ the module for the surface you are changing.
 | Keymap actions: focus, tabs, close, save | `crates/ui/src/app/actions.rs` |
 | Completion wiring | `crates/ui/src/app/completion.rs` |
 | Send, cancel, run context | `crates/ui/src/app/send.rs` |
+| Destination gate: the first send to an unknown destination asks, run tabs skip | `crates/ui/src/app/destination.rs`; asked from `crates/ui/src/app/ingest.rs::on_msg` and `crates/ui/src/app/run_tab.rs::start_run_checked` |
 | Runner results (HTTP, gRPC, WebSocket, MCP) and `AppMsg` | `crates/ui/src/app/ingest.rs` |
 | MCP sign-in, discovery, server editor | `crates/ui/src/app/mcp.rs` |
 | gRPC schema and method picker | `crates/ui/src/app/schema.rs` |
@@ -269,10 +276,14 @@ the module for the surface you are changing.
 | Report, timing and header text | `crates/ui/src/app/text.rs` |
 | Help (F1): the groups and sections, the key and function tables, `{key:action}` in the prose, the `{options}` line that becomes the Options table | `crates/ui/src/app/help.rs::help_sections` (the `{options}` marker: `options_table`; `:help <word>` finds a section by name, then by text: `find_section`); the guide and tutorial texts in `crates/ui/src/help/` (a new tutorial is a `.txt` file and a row of `TUTORIAL_TEXTS`); the sidebar in `crates/ui/src/draw/overlay/palette.rs::draw_help` |
 | Overlay keys, dialog accept actions | `crates/ui/src/app/overlay_keys.rs`, `crates/ui/src/app/dialogs.rs` |
-| Mouse hits, wheel, drag, clicks | `crates/ui/src/app/mouse.rs` |
+| Mouse hits, wheel, drag, clicks, the scrollbars it drags | `crates/ui/src/app/mouse.rs` (the thumb geometry in `crates/ui/src/app/mod.rs::thumb`) |
+| Visited tabs: `Alt+Left` back, `Alt+Right` forward | `crates/ui/src/app/visited.rs` (every tab switch goes through `set_active`) |
+| Menu of the right button (commands of the pane or the dialog under the pointer) | `crates/ui/src/app/menu.rs` (the rows, the commands that apply, the keys, the stale-command check), `crates/ui/src/draw/menu.rs` (the box at the pointer), the short labels in `crates/ui/src/keymap.rs::menu_entry` |
 | Session bootstrap, `RunOptions`, scripted input for benches | `crates/ui/src/lib.rs` |
 | Open tab: editors per field, model ↔ widgets, response state, gRPC/MCP/WS session state | `crates/ui/src/tab/` (`fields.rs` field list, `editors.rs` model ↔ widgets, `response.rs` response state) |
-| Text editor: multi-line, selection, undo, clipboard, `{{var}}` and JSON highlighting, vim subset | `crates/widgets/src/editor/` (`conventional.rs`, `vim.rs`, `render.rs`) |
+| Snippet files and fields | `crates/store/src/snippets.rs`, `crates/widgets/src/editor/snippet.rs`, `crates/ui/src/app/commands.rs::insert_snippet` |
+| Theme editor | `crates/ui/src/overlay/theme_editor.rs`, `crates/ui/src/app/theme_editor.rs`, `crates/ui/src/draw/overlay/theme_editor.rs` |
+| Text editor: multi-line, selection, undo, clipboard, `{{var}}` and JSON highlighting, vim subset, find and replace | `crates/widgets/src/editor/` (`conventional.rs`, `vim.rs`, `search.rs`, `render.rs`) |
 | Editable tables (params, headers, form, multipart, scripts, metadata) | `crates/widgets/src/form.rs` |
 | Response viewer: pretty JSON, XML, HTML, YAML and CSV with folding, raw, hex, search, wrapping | `crates/ui/src/viewer.rs` (widget, colors per format in `pretty_spans`), `crates/pipeline/src/doc.rs` (document model) |
 | Completion popup logic (schema keys, methods, servers, tools) | `crates/ui/src/complete.rs` |
@@ -320,6 +331,7 @@ Every clickable region is registered in `app.hits` while drawing.
 | A field of the Options tab | `crates/ui/src/tab/fields.rs` (`Field`, its `label` and `help`) → `crates/ui/src/tab/editors.rs::fields` (the Options tab of its kind) → the in-app help (F1) builds its table from both |
 | A new setting | `crates/store/src/config.rs` (field) → `crates/ui/src/overlay/settings.rs::SettingId` (`key`, `typed`, `opens`, `heading`) and `SETTINGS` → `crates/ui/src/app/settings.rs` (`setting_value`, `change_setting` or `set_typed_setting`, `setting_note`) → [FEATURES.md](FEATURES.md#settings) |
 | A new dialog | `crates/ui/src/overlay/mod.rs::Overlay` → `crates/ui/src/draw/overlay/` (build a `draw::dialog::shell` + `draw::dialog::buttons`) → hits in `crates/ui/src/app/mouse.rs` → snapshots |
+| A command that the menu of the right button lists with a short label | `crates/ui/src/keymap.rs::menu_entry`; a dialog lists its commands in `crates/ui/src/app/menu.rs::dialog_commands` |
 
 ## Headless CLI
 
@@ -430,3 +442,22 @@ lines it lists.
 The generated documents ([KEYMAP.md](../KEYMAP.md), the media, the corpus
 goldens) are listed in [docs/README.md](README.md#generated-files) — never
 hand-edit those.
+
+
+## Quality-of-life features
+
+| What | File | Notes |
+|---|---|---|
+| Watch conditions (`--when` assertion grammar, `changed`) | `crates/core/src/condition.rs::parse_when` | Used by `src/cli/watch.rs::watch_cmd` and `crates/ui/src/app/watch.rs` |
+| Shared jq evaluation and watch booleans | `crates/core/src/jq.rs::apply` | `crates/ui/src/filter.rs` re-exports it |
+| Request fingerprint and production rule | `crates/core/src/fingerprint.rs::request_fingerprint`, `crates/core/src/fingerprint.rs::needs_production_confirmation` | Used by profiles and the production guard |
+| Execution profiles | `crates/store/src/profile.rs::append`, `crates/ui/src/app/profiles.rs` | Loaded by `App::load_profiles`, shown in Timing |
+| Production audit log | `crates/store/src/audit.rs::append` | Written from `crates/pipeline/src/runner/record.rs::write_history` |
+| Response diff | `crates/ui/src/diff.rs::compute`, `crates/ui/src/app/diff.rs` | Diff response tab and `:diff` picker |
+| Local diagnostics | `crates/ui/src/diagnostics.rs::diagnose_tab`, `crates/ui/src/app/diagnostics.rs` | Problems overlay and comment toggle |
+| Full-text search | `crates/ui/src/search.rs::build_index`, `crates/ui/src/app/search.rs` | Palette `@` prefixes and result jumps |
+| CLI watch | `src/cli/watch.rs::watch_cmd` | `sendito watch`, condition and `--exec` |
+| CLI list, show and help | `src/cli/inspect.rs::list_cmd`, `src/cli/inspect.rs::show_cmd`, `src/cli/inspect.rs::help_cmd` | Read-only collection commands |
+| Tree marks and bulk actions | `crates/ui/src/tree.rs::TreeState`, `crates/ui/src/app/tree_ops.rs` | Space/c marks; bulk delete, move, duplicate, favorite, run and curl |
+| Tab status marker | `crates/ui/src/draw/chrome.rs` | `tab_marker` in the top bar |
+| Save selected text as snippet | `crates/ui/src/app/snippets.rs`, `crates/store/src/snippets.rs::save` | `:savesnippet` prompt |

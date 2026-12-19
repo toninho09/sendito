@@ -34,6 +34,8 @@ enum Area {
     Response,
     /// The topmost dialog.
     Dialog,
+    /// The menu of the right button.
+    Menu,
     /// The rows under the panes.
     Footer,
 }
@@ -53,6 +55,14 @@ fn area_rect(h: &Harness, area: Area) -> Rect {
             .iter()
             .rev()
             .find(|(_, hit)| *hit == Hit::Overlay(OverlayHit::Dialog))
+            .map(|(r, _)| *r)
+            .must(),
+        Area::Menu => h
+            .app
+            .hits
+            .iter()
+            .rev()
+            .find(|(_, hit)| *hit == Hit::Menu(None))
             .map(|(r, _)| *r)
             .must(),
         Area::Footer => {
@@ -91,6 +101,16 @@ fn snap(name: &str, h: &mut Harness) {
 }
 
 fn fake_response(h: &mut Harness, body: &str, status: u16) {
+    fake_response_with(h, body, status, vec![]);
+}
+
+/// Like [`fake_response`], with extra assertions appended to the results.
+fn fake_response_with(
+    h: &mut Harness,
+    body: &str,
+    status: u16,
+    extra: Vec<sendito_core::script::AssertResult>,
+) {
     let id = h.app.tabs[h.app.active].id;
     let headers = vec![
         ("content-type".to_string(), "application/json".to_string()),
@@ -141,24 +161,29 @@ fn fake_response(h: &mut Harness, body: &str, status: u16) {
             var: "token".into(),
             value: Ok(sendito_core::VarValue::secret("abc")),
         }],
-        asserts: vec![
-            sendito_core::script::AssertResult {
-                label: "status == 200".into(),
-                pass: status == 200,
-                actual: status.to_string(),
-            },
-            sendito_core::script::AssertResult {
-                label: "$.count > 1".into(),
-                pass: true,
-                actual: "2".into(),
-            },
-        ],
+        asserts: {
+            let mut asserts = vec![
+                sendito_core::script::AssertResult {
+                    label: "status == 200".into(),
+                    pass: status == 200,
+                    actual: status.to_string(),
+                },
+                sendito_core::script::AssertResult {
+                    label: "$.count > 1".into(),
+                    pass: true,
+                    actual: "2".into(),
+                },
+            ];
+            asserts.extend(extra);
+            asserts
+        },
         ..Default::default()
     };
     let outcome = HttpOutcome {
         resolved,
         response: Ok(resp),
         doc: Doc::from_bytes(body.as_bytes().to_vec(), Some("application/json")),
+        raw_body: body.as_bytes().to_vec(),
         body_size: body.len() as u64,
         scripts,
         scope_errors: vec![],
@@ -246,6 +271,32 @@ fn request_tabs_http() {
         snap_in(Area::Request, "req_body_json", h);
         h.key("alt+5");
         snap_in(Area::Request, "req_scripts", h);
+    });
+}
+
+/// The find bar of a multi-line editor, with the replace field shown.
+#[test]
+fn request_find_bar() {
+    each_small(|h| {
+        open(h, "health");
+        h.key("alt+5");
+        h.key("enter");
+        h.key("right right right");
+        h.key("down");
+        h.type_text("print(1) print(2)");
+        h.key("ctrl+f");
+        h.type_text("print");
+        h.key("ctrl+r");
+        h.type_text("log");
+        snap_in(Area::Request, "req_find_bar", h);
+    });
+}
+
+#[test]
+fn theme_editor() {
+    each_small(|h| {
+        h.app.run_command("theme new dusk");
+        snap_in(Area::Dialog, "theme_editor", h);
     });
 }
 
@@ -491,6 +542,26 @@ fn response_views() {
     });
 }
 
+/// The Results tab shows the `schema` assertion of an `[origin]` request.
+#[test]
+fn response_schema_assert() {
+    each_small(|h| {
+        open(h, "list users");
+        fake_response_with(
+            h,
+            BODY,
+            200,
+            vec![sendito_core::script::AssertResult {
+                label: "schema".into(),
+                pass: false,
+                actual: "/items/0/id: 1 is not of type \"string\"".into(),
+            }],
+        );
+        h.key("ctrl+w j alt+4");
+        snap_in(Area::Response, "resp_schema", h);
+    });
+}
+
 #[test]
 fn response_jq_filter() {
     each_small(|h| {
@@ -598,11 +669,45 @@ fn overlays() {
         h.key("esc ctrl+w i");
         snap_in(Area::Dialog, "import", h);
         h.key("esc");
+        // A spec imported twice: the second import updates the request it
+        // still has and reports the one the spec lost.
+        let spec = h.dir.path().join("demo.yaml");
+        std::fs::write(
+            &spec,
+            r#"{"openapi":"3.0.0","info":{"title":"Demo"},"servers":[{"url":"https://api.example.test"}],"paths":{
+"/orders/{id}":{"get":{"operationId":"getOrder","summary":"Read one order","parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]}},
+"/orders":{"post":{"operationId":"createOrder"}}}}"#,
+        )
+        .unwrap();
+        h.key("ctrl+w i");
+        h.paste(&spec.display().to_string());
+        h.key("f5");
+        h.key("esc");
+        std::fs::write(
+            &spec,
+            r#"{"openapi":"3.0.0","info":{"title":"Demo"},"servers":[{"url":"https://api.example.test"}],"paths":{
+"/orders/{oid}":{"get":{"operationId":"getOrder","summary":"Read one order","parameters":[{"name":"oid","in":"path","required":true,"schema":{"type":"string"}}]}}}}"#,
+        )
+        .unwrap();
+        h.key("ctrl+w i");
+        h.paste(&spec.display().to_string());
+        h.key("f5");
+        snap_in(Area::Dialog, "import_report_reimport", h);
+        h.key("esc");
         open(h, "get order");
         h.key("f5");
         snap_in(Area::Dialog, "confirm_unresolved", h);
         h.key("esc ctrl+w h n");
         snap_in(Area::Dialog, "prompt_new_request", h);
+        h.key("esc");
+        // Two unsaved tabs: one with a file, one without.
+        open(h, "health");
+        h.app.focus = Focus::Bar(1);
+        h.type_text("x");
+        h.key("ctrl+n");
+        h.type_text("/x");
+        h.key("ctrl+q down");
+        snap_in(Area::Dialog, "dirty_tabs", h);
         h.key("esc");
         h.app.focus = Focus::Bar(0);
         h.key("enter");
@@ -808,5 +913,21 @@ fn run_tab() {
         }
         h.app.status = None;
         snap_in(Area::Main, "run_tab", h);
+    });
+}
+
+/// The menu of the right button: on a tree row, then on the request strip.
+#[test]
+fn context_menu() {
+    each(|h| {
+        h.key("ctrl+w h down enter");
+        let (x, y) = h.find("list users").must();
+        h.right_click(x + 1, y);
+        snap_in(Area::Menu, "context_menu_tree", h);
+        h.key("esc");
+        open(h, "list users");
+        let send = h.hit_rect(|hit| matches!(hit, Hit::Bar(2)));
+        h.right_click(send.x + 1, send.y);
+        snap_in(Area::Menu, "context_menu_request", h);
     });
 }

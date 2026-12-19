@@ -2,6 +2,8 @@
 //! text, hex and search. Documents index lines by offset so 10 MB bodies stay
 //! cheap to render.
 
+use std::collections::BTreeMap;
+
 use unicode_width::UnicodeWidthChar;
 
 pub use crate::pretty::BodyFormat;
@@ -38,6 +40,8 @@ pub enum Syntax {
     Json,
     /// The key list: "── Section ──" and "  keys  description".
     Help,
+    /// A response diff: `+` added, `-` removed, `~` metadata.
+    Diff,
 }
 
 /// Text with a line index.
@@ -258,6 +262,72 @@ impl Doc {
         self.raw.append(s);
     }
 
+    /// Scalar values and empty containers, indexed by jq path.
+    /// Returns `None` when the document is not JSON or exceeds the limit.
+    pub fn leaves(&self) -> Option<BTreeMap<String, String>> {
+        let pretty = self.pretty.as_ref().filter(|_| self.is_json())?;
+        let mut leaves = BTreeMap::new();
+        for i in 0..pretty.len() {
+            let line = pretty.line(i).trim().trim_end_matches(',');
+            let (_, value) = split_key(line);
+            if matches!(value, "{" | "[" | "}" | "]") {
+                continue;
+            }
+            if leaves.len() >= 50_000 {
+                return None;
+            }
+            leaves.insert(self.json_path(i)?, value.to_string());
+        }
+        Some(leaves)
+    }
+
+    /// The opening line or value line for each jq path.
+    pub fn line_paths(&self) -> Option<BTreeMap<String, usize>> {
+        let pretty = self.pretty.as_ref().filter(|_| self.is_json())?;
+        Some(
+            (0..pretty.len())
+                .filter_map(|i| {
+                    let line = pretty.line(i).trim().trim_end_matches(',');
+                    (!matches!(line, "}" | "]"))
+                        .then(|| self.json_path(i).map(|p| (p, i)))
+                        .flatten()
+                })
+                .collect(),
+        )
+    }
+
+    pub fn json_parent_line(&self, line: usize) -> Option<usize> {
+        let (parent, _) = *self.tree.get()?.get(line)?;
+        (parent != NO_FOLD).then_some(parent as usize)
+    }
+
+    /// The JSON value and its jq path on a pretty line.
+    pub fn json_value(&self, line: usize) -> Option<(String, String)> {
+        let path = self.json_path(line)?;
+        let pretty = self.pretty.as_ref()?;
+        let tree = self.tree.get()?;
+        let (parent, index) = *tree.get(line)?;
+        let start = if index == CLOSING {
+            parent as usize
+        } else {
+            line
+        };
+        let first = split_key(pretty.line(start).trim_start()).1;
+        let mut value = first.trim_end_matches(',').to_string();
+        if let Some(end) = self.fold_end(start) {
+            for i in start + 1..=end {
+                value.push('\n');
+                let text = pretty.line(i);
+                value.push_str(if i == end {
+                    text.trim_end_matches(',')
+                } else {
+                    text
+                });
+            }
+        }
+        Some((path, value))
+    }
+
     /// The jq path of the JSON value on a pretty line, e.g. `.items[0].email`
     /// (`.` for a top-level value; a closing line gives its container).
     /// `None` when the document has no pretty JSON form.
@@ -331,6 +401,87 @@ fn json_tree(pretty: &Lines) -> Vec<(u32, u32)> {
         }
     }
     tree
+}
+
+/// Converts a jq path to a JSON Pointer (RFC 6901): `.data[0].id` becomes
+/// `/data/0/id`; `~` becomes `~0` and `/` becomes `~1`; the root (`.`) becomes
+/// the empty pointer. `None` when the path is not in the shape that
+/// [`Doc::json_path`] builds.
+pub fn json_pointer(jq_path: &str) -> Option<String> {
+    let p = jq_path.trim();
+    if p.is_empty() || p == "." {
+        return Some(String::new());
+    }
+    let mut rest = p.strip_prefix('.')?;
+    let mut out = String::new();
+    while !rest.is_empty() {
+        // The `.` before a plain name; a trailing `.` is not a path.
+        if let Some(dot) = rest.strip_prefix('.') {
+            rest = dot;
+            if rest.is_empty() {
+                return None;
+            }
+        }
+        if let Some(bracket) = rest.strip_prefix('[') {
+            // A quoted key `["k"]` or an array index `[0]`. The source
+            // text of the key has the escapes of JSON: the quote that no
+            // backslash escapes ends the key, and the key decodes.
+            if let Some(inner) = bracket.strip_prefix('"') {
+                let close = closing_quote(inner)?;
+                let key = serde_json::from_str::<String>(&bracket[..close + 2]).ok()?;
+                push_pointer_key(&mut out, &key);
+                rest = inner[close + 1..].strip_prefix(']')?;
+            } else {
+                let close = bracket.find(']')?;
+                let token = &bracket[..close];
+                rest = &bracket[close + 1..];
+                if token.is_empty() || !token.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                out.push('/');
+                out.push_str(token);
+            }
+        } else {
+            // A plain name up to the next `.` or `[`.
+            let end = rest.find(['.', '[']).unwrap_or(rest.len());
+            let name = &rest[..end];
+            rest = &rest[end..];
+            if name.is_empty() {
+                return None;
+            }
+            push_pointer_key(&mut out, name);
+        }
+    }
+    Some(out)
+}
+
+/// The offset of the quote that ends a JSON string whose text starts at
+/// the start of `s` (without its opening quote): a backslash escapes the
+/// next character.
+fn closing_quote(s: &str) -> Option<usize> {
+    let mut esc = false;
+    s.char_indices().find_map(|(i, c)| {
+        if esc {
+            esc = false;
+        } else if c == '\\' {
+            esc = true;
+        } else if c == '"' {
+            return Some(i);
+        }
+        None
+    })
+}
+
+/// Appends one pointer segment: `/` plus the key with `~` and `/` escaped.
+fn push_pointer_key(out: &mut String, key: &str) {
+    out.push('/');
+    for c in key.chars() {
+        match c {
+            '~' => out.push_str("~0"),
+            '/' => out.push_str("~1"),
+            _ => out.push(c),
+        }
+    }
 }
 
 /// Splits a pretty JSON line into its object key (the quoted source text) and
@@ -603,6 +754,17 @@ mod tests {
         };
         assert_eq!(at(0), ".");
         assert_eq!(at(find("\"items\"")), ".items");
+        let (path, value) = d.json_value(find("\"items\"")).unwrap();
+        assert_eq!(path, ".items");
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&value)
+                .unwrap()
+                .is_array()
+        );
+        assert_eq!(
+            d.json_value(find("\"id\": 2")),
+            Some((".items[1].id".into(), "2".into()))
+        );
         assert_eq!(at(find("\"id\": 1")), ".items[0].id");
         assert_eq!(at(find("\"x\"")), r#".items[0]["a b"].x"#);
         assert_eq!(at(find("\"id\": 2")), ".items[1].id");
@@ -612,6 +774,25 @@ mod tests {
         assert_eq!(Doc::text("plain").json_path(0), None);
         let arr = Doc::from_bytes(br#"[{"a b":1}]"#.to_vec(), None);
         assert_eq!(arr.json_path(2).as_deref(), Some(r#".[0]["a b"]"#));
+    }
+
+    #[test]
+    fn json_pointer_converts_jq_paths() {
+        assert_eq!(json_pointer("."), Some(String::new()));
+        assert_eq!(json_pointer(".data[0].id"), Some("/data/0/id".into()));
+        assert_eq!(json_pointer(r#".["a/b"]"#), Some("/a~1b".into()));
+        assert_eq!(json_pointer(r#".["a~b"]"#), Some("/a~0b".into()));
+        // A key with a quote, a backslash or the two keeps its characters.
+        assert_eq!(json_pointer(r#".["a\"b"]"#), Some("/a\"b".into()));
+        assert_eq!(json_pointer(r#".["a\\b"]"#), Some("/a\\b".into()));
+        assert_eq!(json_pointer(r#".["x\"]y"]"#), Some("/x\"]y".into()));
+        assert_eq!(json_pointer(r#".[""]"#), Some("/".into()));
+        assert_eq!(
+            json_pointer(r#".items[1]["a b"].x"#),
+            Some("/items/1/a b/x".into())
+        );
+        assert_eq!(json_pointer(".a.."), None);
+        assert_eq!(json_pointer("nope"), None);
     }
 
     #[test]

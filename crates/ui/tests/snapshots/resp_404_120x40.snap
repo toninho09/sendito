@@ -2,7 +2,7 @@
 source: crates/ui/tests/snapshots.rs
 expression: screen
 ---
-╭─ Body  Headers  Timing  Results 1/2 ✗ ───────────────────── 404 Not Found  14 ms 21 B ─╮
+╭─ Body  Headers  Timing  Results 1/2 ✗  Diff ─────────────── 404 Not Found  14 ms 21 B ─╮
 │  1 ▾ {                                                                                 │
 │  2     "error": "not found"                                                            │
 │  3   }                                                                                 │

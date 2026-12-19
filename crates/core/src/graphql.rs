@@ -1,5 +1,64 @@
 //! Heuristic GraphQL cursor context. This module does not validate operations.
 
+/// A GraphQL syntax error found without sending the query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphqlIssue {
+    /// 1-based line.
+    pub line: usize,
+    /// 1-based column.
+    pub col: usize,
+    pub message: String,
+}
+
+/// Parses a GraphQL query, ignoring `{{variable}}` placeholders.
+pub fn check_query(text: &str) -> Option<GraphqlIssue> {
+    if text.trim().is_empty() {
+        return None;
+    }
+    let mut probe = String::with_capacity(text.len());
+    let mut last = 0usize;
+    for (range, _) in crate::template::spans(text) {
+        probe.push_str(&text[last..range.start]);
+        let len = range.end - range.start;
+        probe.push_str("null");
+        for _ in 4..len {
+            probe.push(' ');
+        }
+        last = range.end;
+    }
+    probe.push_str(&text[last..]);
+    let err = match graphql_parser::query::parse_query::<String>(&probe) {
+        Ok(_) => return None,
+        Err(e) => e,
+    };
+    let msg = err.to_string();
+    let cap = regex::Regex::new(r"^(?:query parse error )?at (\d+):(\d+)")
+        .ok()
+        .and_then(|re| re.captures(&msg))
+        .or_else(|| {
+            regex::Regex::new(r"(\d+):(\d+)")
+                .ok()
+                .and_then(|re| re.captures(&msg))
+        });
+    let line = cap
+        .as_ref()
+        .and_then(|c| c.get(1))
+        .and_then(|m| m.as_str().parse().ok())
+        .unwrap_or(1);
+    let col = cap
+        .as_ref()
+        .and_then(|c| c.get(2))
+        .and_then(|m| m.as_str().parse().ok())
+        .unwrap_or(1);
+    let message = msg
+        .lines()
+        .next()
+        .unwrap_or("invalid GraphQL")
+        .trim()
+        .to_string();
+    Some(GraphqlIssue { line, col, message })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GqlStep {
     Field(String),
@@ -285,6 +344,15 @@ mod tests {
             graphql_context("{ hero { ...Details na").unwrap().prefix,
             "na"
         );
+    }
+
+    #[test]
+    fn check_query_keeps_columns_with_placeholders() {
+        let with_placeholder = check_query("query {\n  a(b: {{value}} +)\n}").unwrap();
+        let expanded_text = format!("query {{\n  a(b: null{} +)\n}}", " ".repeat(5));
+        let expanded = check_query(&expanded_text).unwrap();
+        assert_eq!(with_placeholder.line, expanded.line);
+        assert_eq!(with_placeholder.col, expanded.col);
     }
 
     #[test]

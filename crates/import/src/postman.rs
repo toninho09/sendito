@@ -579,6 +579,7 @@ fn request(item: &Value, path: &str, ctx: &mut Ctx) -> Request {
         auth,
         // Postman follows redirects and verifies TLS by default, like Sendito.
         options: HttpOptions::default(),
+        origin: None,
         common: RequestCommon {
             description,
             ..Default::default()

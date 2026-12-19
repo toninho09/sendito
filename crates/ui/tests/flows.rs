@@ -13,6 +13,8 @@ struct Servers {
     _rt: tokio::runtime::Runtime,
 }
 
+use sendito_ui::keymap::Action;
+
 fn servers() -> Servers {
     let rt = tokio::runtime::Runtime::new().must();
     let (http, grpc, ws) = rt.block_on(async {
@@ -540,6 +542,83 @@ fn flow_tree_wheel_scrolls_freely() {
     assert!(h.screen().contains(&name), "{name} not visible");
 }
 
+/// The scrollbar of a pane takes the mouse: a drag on its thumb scrolls the
+/// pane with the pointer, and a click on its track pages towards the click.
+#[test]
+fn flow_scrollbar_drag_and_track_click() {
+    use sendito_ui::app::{Hit, ScrollId};
+    let s = servers();
+    let mut h = harness(&s, 100, 30);
+    for i in 0..60 {
+        common::write(
+            h.dir.path(),
+            &format!("Big/route {i:02}.toml"),
+            &format!("kind = \"http\"\nmethod = \"GET\"\nurl = \"{{{{base_url}}}}/r{i}\"\n"),
+        );
+    }
+    h.app.rescan();
+    h.key("ctrl+w h");
+    h.app.tree.select_rel("Big");
+    h.draw();
+    h.key("right"); // expand
+    let bar = |h: &Harness, thumb: bool| {
+        h.app
+            .hits
+            .iter()
+            .rev()
+            .find(|(_, hit)| {
+                matches!(
+                    hit,
+                    Hit::ScrollThumb(ScrollId::Tree) if thumb
+                ) || matches!(hit, Hit::ScrollTrack(ScrollId::Tree) if !thumb)
+            })
+            .map(|(r, _)| *r)
+            .must()
+    };
+    let (thumb, track) = (|h: &Harness| bar(h, true), |h: &Harness| bar(h, false));
+    assert!(track(&h).height > thumb(&h).height);
+    let border = h.app.areas.sidebar.x + h.app.areas.sidebar.width - 1;
+    assert!(
+        track(&h).x < border,
+        "the tree scrollbar does not cover the sidebar border"
+    );
+    assert_eq!(h.app.tree.scroll, 0);
+    // A click below the thumb pages down.
+    let (tx, ty, th) = (track(&h).x, track(&h).y, track(&h).height);
+    h.click(tx, ty + th - 1);
+    let page = h.app.tree.scroll;
+    assert!(page > 0, "a click on the track pages");
+    assert!(
+        page < h
+            .app
+            .tree
+            .max_scroll(h.app.areas.tree.height as usize, true)
+    );
+    // The thumb follows the pointer: to the top, then to the end.
+    let (mx, my) = (thumb(&h).x, thumb(&h).y + 1);
+    h.drag((mx, my), (tx, ty));
+    assert_eq!(h.app.tree.scroll, 0, "dragged to the top");
+    let (mx, my) = (thumb(&h).x, thumb(&h).y + 1);
+    h.drag((mx, my), (tx, ty + th));
+    let sticky = h.app.project.config.ui.sticky_folders;
+    assert_eq!(
+        h.app.tree.scroll,
+        h.app
+            .tree
+            .max_scroll(h.app.areas.tree.height as usize, sticky),
+        "dragged to the end"
+    );
+    assert!(h.app.drag.is_none(), "the drag ends with the button");
+    // The sidebar border still resizes while the tree has a scrollbar.
+    let bx = h.app.areas.sidebar.x + h.app.areas.sidebar.width - 1;
+    let before = h.app.layout.sidebar_width;
+    h.drag((bx, 10), (bx + 6, 10));
+    assert!(
+        h.app.layout.sidebar_width > before,
+        "dragging the border resizes the sidebar"
+    );
+}
+
 /// While the tree scrolls, the folder of the top row stays pinned above the
 /// list; a click on it selects the folder and scrolls the tree to it.
 #[test]
@@ -609,6 +688,9 @@ fn flow_history_wheel_scrolls_freely() {
         .collect();
     h.key("f7");
     h.key("ctrl+w h");
+    // f7 and Ctrl+W H load the history file: let that load land, or it
+    // replaces the entries that the test sets.
+    h.settle();
     h.app.history = Some(entries);
     h.draw();
     for _ in 0..75 {
@@ -636,6 +718,62 @@ fn flow_history_wheel_scrolls_freely() {
     h.key("j");
     let name = sel(&h);
     assert!(h.screen().contains(&name), "{name} not visible");
+}
+
+/// The history filter scrolls over visible results, not over raw entry
+/// indexes: a sparse filter does not hide matching entries on one wheel step.
+#[test]
+fn flow_history_filter_scrolls_matches() {
+    let s = servers();
+    let mut h = harness(&s, 100, 30);
+    let entries: Vec<_> = (0..20)
+        .map(|i| sendito_store::history::HistoryEntry {
+            ts: format!("2026-01-{:02}T10:00:00Z", 1 + i % 28),
+            name: match i {
+                0 => "needle first".into(),
+                10 => "needle tenth".into(),
+                _ => format!("other{i:02}"),
+            },
+            path: None,
+            env: None,
+            badge: "GET".into(),
+            target: format!("http://x/r{i}"),
+            template: String::new(),
+            request: String::new(),
+            status: Some(200),
+            duration_ms: 1,
+            size: 1,
+            error: None,
+            response: None,
+        })
+        .collect();
+    h.key("f7");
+    h.key("ctrl+w h");
+    // f7 and Ctrl+W H load the history file: let that load land, or it
+    // replaces the entries that the test sets.
+    h.settle();
+    h.app.history = Some(entries);
+    h.app.history_filter.set_text("needle");
+    h.app.history_follow = true;
+    h.draw();
+    let sc = h.screen();
+    assert!(
+        sc.contains("needle first") && sc.contains("needle tenth"),
+        "{sc}"
+    );
+    let sr = h.app.areas.sidebar;
+    h.scroll(sr.x + 2, sr.y + 2, true);
+    assert_eq!(h.app.history_scroll, 0, "two results fit; no scroll");
+    let sc = h.screen();
+    assert!(
+        sc.contains("needle first") && sc.contains("needle tenth"),
+        "one wheel step hides no matching entry\n{sc}"
+    );
+    // Keyboard navigation over the filtered list keeps the selection visible.
+    h.key("j");
+    assert_eq!(h.app.history_sel, 10);
+    h.draw();
+    assert!(h.screen().contains("needle tenth"), "{}", h.screen());
 }
 
 /// Every kind draws the same URL strip: a picker chip (part 0) and one
@@ -733,6 +871,143 @@ fn flow_send_get_and_post_json() {
     h.key("p");
 }
 
+/// The first send to a destination that is not in the trust list asks.
+/// Cancel is preselected, Send saves the destination to `[trust]` of the
+/// global config, and the next send does not ask.
+#[test]
+fn flow_destination_confirm() {
+    let s = servers();
+    let mut h = harness(&s, 100, 30);
+    h.app.project.config.ui.confirm_destination = true;
+    open(&mut h, "health");
+    h.key("f5");
+    // The dialog opens when the values arrive and the destination is known.
+    let sc = h.wait_for("Confirm destination", 10);
+    assert!(sc.contains("First send to this destination."), "{sc}");
+    // Cancel has the focus: Enter skips the send.
+    h.key("enter");
+    h.draw();
+    let sc = h.screen();
+    assert!(sc.contains("not sent: destination not trusted"), "{sc}");
+    assert!(s.http.take().is_empty());
+    // Send: the dialog opens again; go left once, then Enter. The trust
+    // list keeps the destination.
+    h.key("f5");
+    h.wait_for("Confirm destination", 10);
+    h.key("left enter");
+    h.wait_idle(10);
+    let sc = h.screen();
+    assert!(sc.contains("200 OK"), "{sc}");
+    let cfg = std::fs::read_to_string(h.dir.path().join(".config/sendito/config.toml")).must();
+    assert!(cfg.contains("[trust]"), "{cfg}");
+    assert!(cfg.contains("http://127.0.0.1:"), "{cfg}");
+    // The next send does not ask.
+    h.key("f5");
+    h.wait_idle(10);
+    let sc = h.screen();
+    assert!(!sc.contains("Confirm destination"), "{sc}");
+    assert!(sc.contains("200 OK"), "{sc}");
+}
+
+/// The destination dialog comes after the `$prompt` answers. `Send`
+/// continues the same send: the answers stay, and the diff tab keeps the
+/// previous response.
+#[test]
+fn flow_destination_confirm_continues_the_send() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    h.app.project.config.ui.confirm_destination = true;
+    // The first send goes to a trusted destination.
+    let dest = s.http.url();
+    h.app.project.config.trust.hosts.push(dest.clone());
+    let url = format!("{dest}/p/{{{{ $prompt('Order ID') }}}}");
+    common::write(
+        h.dir.path(),
+        "ask.toml",
+        &format!("kind = \"http\"\nmethod = \"GET\"\nurl = \"{url}\"\n"),
+    );
+    h.app.rescan();
+    open(&mut h, "ask");
+    h.key("f5");
+    h.type_text("1");
+    h.key("enter");
+    h.wait_idle(10);
+    assert!(h.screen().contains("200 OK"), "{}", h.screen());
+    // The destination is not trusted any more: the next send asks after
+    // its prompt.
+    h.app.project.config.trust.hosts.clear();
+    h.key("f5");
+    h.key("enter");
+    let sc = h.wait_for("Confirm destination", 10);
+    assert!(sc.contains("/p/1"), "{sc}");
+    h.key("left enter");
+    // The prompt does not come again: the send goes out with the answer.
+    assert!(!h.screen().contains("Value to send"), "{}", h.screen());
+    h.wait_idle(10);
+    assert_eq!(s.http.last().must().target(), "/p/1");
+    assert!(h.screen().contains("200 OK"), "{}", h.screen());
+    assert!(
+        h.app.tab().must().previous.is_some(),
+        "the previous response is gone"
+    );
+}
+
+/// A run tab asks per unknown destination. Send trusts it; Cancel drops
+/// that request from the run and the rest runs.
+#[test]
+fn flow_destination_run_skip() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    h.app.project.config.ui.confirm_destination = true;
+    common::write(
+        h.dir.path(),
+        "G/1-a.toml",
+        "kind = \"http\"\nurl = \"{{base_url}}/a\"\n",
+    );
+    common::write(
+        h.dir.path(),
+        "G/2-b.toml",
+        "kind = \"http\"\nurl = \"{{base_url}}/b\"\n",
+    );
+    h.app.rescan();
+    // Both requests share a destination: one ask, then the run sends both.
+    h.app.run_command("run G");
+    h.draw();
+    assert!(h.screen().contains("Confirm destination"));
+    h.key("left enter");
+    h.wait_idle(10);
+    assert_eq!(
+        s.http.take().iter().map(|c| c.target()).collect::<Vec<_>>(),
+        ["/a", "/b"]
+    );
+    // A run with two destinations: Cancel drops the request it asks about.
+    common::write(
+        h.dir.path(),
+        "H/1-z.toml",
+        "kind = \"http\"\nurl = \"http://127.0.0.1:9/z\"\n",
+    );
+    common::write(
+        h.dir.path(),
+        "H/2-a.toml",
+        "kind = \"http\"\nurl = \"{{base_url}}/a\"\n",
+    );
+    h.app.rescan();
+    h.app.run_command("run H");
+    h.draw();
+    let sc = h.screen();
+    assert!(sc.contains("Confirm destination"), "{sc}");
+    assert!(sc.contains("port 9"), "{sc}");
+    h.key("enter");
+    h.wait_idle(10);
+    // The trusted destination did not ask; only 2-a ran.
+    let sc = h.screen();
+    assert!(!sc.contains("Confirm destination"), "{sc}");
+    assert_eq!(
+        s.http.take().iter().map(|c| c.target()).collect::<Vec<_>>(),
+        ["/a"]
+    );
+}
+
 /// The Scripts tab edits the Lua pre script; the send runs it and the
 /// Messages tab shows its output.
 #[test]
@@ -758,6 +1033,207 @@ fn flow_lua_pre_script() {
     assert!(sc.contains("  hi"), "{sc}");
 }
 
+/// A click on a Lua script error line in the response opens the Scripts tab
+/// on the Lua editor at the error line.
+#[test]
+fn flow_script_error_click_opens_the_lua_editor() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "health");
+    // The Lua post script fails on its third line.
+    h.key("alt+5 enter right right right right down");
+    h.type_text("-- one");
+    h.key("enter");
+    h.type_text("-- two");
+    h.key("enter");
+    h.type_text("error(\"boom\")");
+    h.key("ctrl+enter");
+    h.wait_idle(10);
+    h.key("ctrl+w j alt+4");
+    let sc = h.screen();
+    assert!(
+        sc.contains("request post script:3: boom"),
+        "post error\n{sc}"
+    );
+    let r = h.hit_rect(|hit| matches!(hit, sendito_ui::app::Hit::ScriptError { line: 3, .. }));
+    h.click(r.x + 2, r.y);
+    let t = h.app.tab_mut().must();
+    let scripts = t.ed.tab_names().iter().position(|n| *n == "Scripts").must();
+    assert_eq!(t.req_tab, scripts);
+    assert_eq!(t.ed.script_section, 4);
+    let row =
+        t.ed.text_mut(sendito_ui::tab::Field::ScriptCode)
+            .map(|e| e.cursor.row);
+    assert_eq!(row, Some(2));
+    assert!(matches!(h.app.focus, sendito_ui::app::Focus::ReqBody));
+}
+
+/// A click on a folder script error stays on the pane and says where the
+/// script comes from.
+#[test]
+fn flow_script_error_click_names_a_folder_script() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    let dir = h.app.project.root.join(".sendito/lua");
+    std::fs::create_dir_all(&dir).must();
+    std::fs::write(
+        dir.join("late.lua"),
+        "if request then error('no request') end\n",
+    )
+    .must();
+    open(&mut h, "health");
+    // A trigger script makes the phase run, so the catalog file runs too.
+    h.key("alt+5 enter right right right down");
+    h.type_text("-- trigger");
+    h.key("alt+1");
+    h.key("ctrl+enter");
+    h.wait_idle(10);
+    let r = h.hit_rect(|hit| matches!(hit, sendito_ui::app::Hit::ScriptError { .. }));
+    h.click(r.x + 2, r.y);
+    assert!(
+        h.app
+            .status
+            .as_ref()
+            .is_some_and(|(msg, _, _)| msg.contains("the script comes from folder")),
+        "folder script status\n{:?}",
+        h.app.status
+    );
+    assert_eq!(h.app.tab_mut().must().req_tab, 0);
+}
+
+#[test]
+fn flow_editor_finds_snippet_fields() {
+    let mut h = harness(&servers(), 120, 40);
+    let dir = h.app.project.root.join(".sendito/snippets");
+    std::fs::create_dir_all(&dir).must();
+    std::fs::write(dir.join("log.lua"), "print(${1:first}, ${2:second})$0").must();
+    std::fs::write(dir.join("bad.md"), [0xffu8]).must();
+    open(&mut h, "health");
+    h.key("alt+5 enter right right right down ctrl+p");
+    assert!(
+        h.app.status.as_ref().is_some_and(|(msg, kind, _)| {
+            *kind == sendito_ui::app::StatusKind::Warn && msg.contains("Cannot read snippet bad.md")
+        }),
+        "unreadable snippet warning\n{:?}",
+        h.app.status
+    );
+    h.type_text("@snippet log");
+    assert!(h.screen().contains("Snippet: log"));
+    h.key("enter");
+    h.type_text("1");
+    h.key("tab");
+    h.type_text("2");
+    h.key("tab");
+    let ed = h
+        .app
+        .tab_mut()
+        .must()
+        .ed
+        .text_mut(sendito_ui::tab::Field::ScriptCode)
+        .must();
+    assert_eq!(ed.text(), "print(1, 2)");
+    assert_eq!(ed.cursor.col, 11);
+}
+
+#[test]
+fn flow_snippet_fields_step_back_and_single_line() {
+    use sendito_ui::app::Focus;
+    use sendito_ui::tab::Field;
+    let mut h = harness(&servers(), 120, 40);
+    let dir = h.app.project.root.join(".sendito/snippets");
+    std::fs::create_dir_all(&dir).must();
+    std::fs::write(dir.join("log.lua"), "print(${1:first}, ${2:second})$0").must();
+    std::fs::write(
+        dir.join("query.txt"),
+        "{{base_url}}/users?page=${1:1}&limit=${2:10}",
+    )
+    .must();
+    open(&mut h, "health");
+
+    // Shift+Tab goes back to the previous field, not to FocusPrev.
+    h.key("alt+5 enter right right right down");
+    h.app
+        .tab_mut()
+        .must()
+        .ed
+        .text_mut(Field::ScriptCode)
+        .must()
+        .set_text("");
+    h.key("ctrl+p");
+    h.type_text("@snippet log");
+    h.key("enter");
+    h.type_text("1");
+    h.key("tab");
+    h.type_text("2");
+    h.key("shift+tab");
+    h.type_text("X");
+    assert_eq!(h.app.focus, Focus::ReqBody);
+    let ed = h.app.tab_mut().must().ed.text_mut(Field::ScriptCode).must();
+    assert_eq!(ed.text(), "print(X, 2)");
+
+    // A single-line field takes Tab and Shift+Tab for the snippet fields.
+    h.app.focus = Focus::Bar(1);
+    h.app.tab_mut().must().ed.bar_text(1).must().set_text("");
+    h.key("ctrl+p");
+    h.type_text("@snippet query");
+    h.key("enter");
+    h.type_text("2");
+    h.key("tab");
+    h.type_text("20");
+    h.key("shift+tab");
+    h.type_text("3");
+    assert_eq!(h.app.focus, Focus::Bar(1));
+    let url = h.app.tab_mut().must().ed.bar_text(1).must().text();
+    assert_eq!(url, "{{base_url}}/users?page=3&limit=20");
+}
+
+#[test]
+fn flow_editor_find_and_replace() {
+    use sendito_ui::tab::Field;
+    let s = servers();
+    let mut h = harness(&s, 120, 30);
+    open(&mut h, "health");
+    h.key("alt+5");
+    h.key("enter");
+    h.key("right right right");
+    h.key("down");
+    h.type_text("print(1) print(2)");
+    h.key("ctrl+f");
+    h.type_text("PRINT");
+    let sc = h.screen();
+    assert!(sc.contains(" find: PRINT"), "{sc}");
+    assert!(sc.contains("2 matches"), "{sc}");
+    assert!(sc.contains("Alt+C case"), "{sc}");
+    let code = |h: &mut Harness| {
+        h.app
+            .tab_mut()
+            .and_then(|t| t.ed.text_mut(Field::ScriptCode))
+            .map(|e| e.text())
+            .unwrap()
+    };
+    h.key("alt+c");
+    assert!(h.screen().contains("no match"));
+    h.key("alt+c");
+    h.key("enter");
+    h.key("ctrl+r");
+    h.type_text("log");
+    let sc = h.screen();
+    assert!(sc.contains(" with: log"), "{sc}");
+    assert!(sc.contains("Alt+A all"), "{sc}");
+    h.key("alt+a");
+    assert_eq!(code(&mut h), "log(1) log(2)");
+    h.key("esc");
+    assert!(
+        h.app
+            .tab_mut()
+            .and_then(|t| t.ed.text_mut(Field::ScriptCode))
+            .is_some_and(|e| e.search.is_none())
+    );
+    // One undo step brings the script back.
+    h.key("ctrl+z");
+    assert_eq!(code(&mut h), "print(1) print(2)");
+}
+
 /// The response tab bar: Left and Right switch the tab and Enter opens it,
 /// before the viewer bindings see the keys; the hint row says so.
 #[test]
@@ -779,6 +1255,82 @@ fn flow_response_tab_bar_keys() {
     assert_eq!(tab(&h), 0);
     h.key("enter");
     assert_eq!(h.app.focus, Focus::RespBody);
+}
+
+/// An `[origin]` request validates the response against the spec: the
+/// schema assertion passes or fails on the Results tab, and the spec is
+/// read again on every send.
+#[test]
+fn flow_schema_check_follows_the_spec_on_every_send() {
+    let s = servers();
+    let mut h = harness(&s, 100, 30);
+    let spec = |id_type: &str| {
+        format!(
+            "openapi: 3.0.0\ninfo:\n  title: Demo\n  version: '1'\npaths:\n  /json/50:\n    get:\n      responses:\n        '200':\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  items:\n                    type: array\n                    items:\n                      type: object\n                      properties:\n                        id:\n                          type: {id_type}\n"
+        )
+    };
+    common::write(h.dir.path(), "spec.yaml", &spec("integer"));
+    common::write(
+        h.dir.path(),
+        "S/list items.toml",
+        "kind = \"http\"\nurl = \"{{base_url}}/json/50\"\n\n[origin]\nfile = \"spec.yaml\"\nmethod = \"GET\"\npath = \"/json/50\"\n",
+    );
+    h.app.rescan();
+    open(&mut h, "list items");
+    // The echo body has numeric ids: the schema passes.
+    h.key("f5");
+    h.wait_idle(10);
+    h.key("ctrl+w j alt+4");
+    let sc = h.screen();
+    assert!(sc.contains("PASS  schema"), "{sc}");
+    // The spec is read again per send: a stricter type fails now.
+    common::write(h.dir.path(), "spec.yaml", &spec("string"));
+    h.key("f5");
+    h.wait_idle(10);
+    let sc = h.screen();
+    assert!(sc.contains("FAIL  schema"), "{sc}");
+    assert!(sc.contains("/items/0/id"), "{sc}");
+}
+
+/// The horizontal wheel, and Shift with the wheel, scroll the response
+/// sideways while it does not wrap; with wrap on they do nothing.
+#[test]
+fn flow_horizontal_wheel_scrolls_the_response() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "create user");
+    h.key("f5");
+    h.wait_idle(10);
+    let hscroll = |h: &Harness| {
+        h.app
+            .tab()
+            .and_then(|t| t.response.as_ref())
+            .map(|r| r.body.hscroll)
+    };
+    let set_wrap = |h: &mut Harness, wrap: bool| {
+        if let Some(v) = h
+            .app
+            .tab_mut()
+            .and_then(|t| t.response.as_mut())
+            .map(|r| &mut r.body)
+        {
+            v.wrap = wrap;
+        }
+    };
+    assert_eq!(hscroll(&h), Some(0));
+    let r = h.app.areas.resp_body;
+    let (x, y) = (r.x + 2, r.y + 2);
+    h.scroll_sideways(x, y, false);
+    assert_eq!(hscroll(&h), Some(6));
+    h.scroll_sideways(x, y, true);
+    assert_eq!(hscroll(&h), Some(0));
+    h.scroll_sideways(x, y, true);
+    assert_eq!(hscroll(&h), Some(0), "nothing before the first column");
+    h.scroll_shift(x, y, false);
+    assert_eq!(hscroll(&h), Some(6));
+    set_wrap(&mut h, true);
+    h.scroll_shift(x, y, false);
+    assert_eq!(hscroll(&h), Some(6), "wrap keeps the viewer at its column");
 }
 
 /// A note leaves the footer after its time; a warning stays until a new
@@ -873,6 +1425,29 @@ fn flow_response_jq_filter() {
         assert!(sc.contains("✗"), "{sc}");
         assert!(sc.contains("null"), "{sc}");
     }
+    // The rejected piece is kept and underlined in the bar (`.a[` marks
+    // the `[`).
+    assert_eq!(
+        h.app.tabs[h.app.active]
+            .response
+            .as_ref()
+            .must()
+            .query
+            .as_ref()
+            .must()
+            .input
+            .error_span,
+        Some((2, 3))
+    );
+    let fr = h.hit_rect(|hit| matches!(hit, sendito_ui::app::Hit::RespQuery));
+    let marked = (0..fr.width)
+        .filter(|i| {
+            h.term.backend().buffer()[(fr.x + i, fr.y)]
+                .modifier
+                .contains(ratatui::style::Modifier::UNDERLINED)
+        })
+        .count();
+    assert!(marked > 0, "the error span has no underline");
     // Esc goes back to the filter that applies.
     h.key("esc");
     {
@@ -1344,6 +1919,109 @@ fn flow_history_shows_the_kept_response() {
 }
 
 #[test]
+fn flow_history_filter_and_palette() {
+    let s = servers();
+    let mut h = harness(&s, 120, 32);
+    open(&mut h, "health");
+    h.key("f5");
+    h.wait_idle(10);
+    open(&mut h, "list users");
+    h.key("f5");
+    h.wait_idle(10);
+    s.http.take();
+    h.key("f7");
+    h.wait_for("list users", 5);
+    h.key("/");
+    h.type_text("HEALTH");
+    h.key("enter enter");
+    assert_eq!(h.app.tab().must().name, "health");
+    h.key("ctrl+p");
+    h.type_text("@history list users");
+    assert!(h.screen().contains("History: GET 200 list users"));
+    h.key("enter");
+    assert_eq!(h.app.tab().must().name, "list users");
+    assert!(s.http.take().is_empty());
+}
+
+#[test]
+fn flow_response_inspect_value() {
+    let s = servers();
+    let mut h = harness(&s, 120, 32);
+    open(&mut h, "create user");
+    h.key("f5");
+    h.wait_idle(10);
+    h.app.focus = sendito_ui::app::Focus::RespBody;
+    h.key("v");
+    assert!(
+        matches!(&h.app.overlay, Some(sendito_ui::overlay::Overlay::Report(r)) if r.title == ".")
+    );
+    h.key("f");
+    assert!(
+        matches!(&h.app.overlay, Some(sendito_ui::overlay::Overlay::Report(r)) if r.viewer.mode == sendito_ui::viewer::ViewMode::Raw)
+    );
+    h.key("esc");
+    assert!(h.app.overlay.is_none());
+}
+
+#[test]
+fn flow_value_copy_as() {
+    let s = servers();
+    let mut h = harness(&s, 120, 32);
+    open(&mut h, "create user");
+    h.key("f5");
+    h.wait_idle(10);
+    h.app.focus = sendito_ui::app::Focus::RespBody;
+    // One line down in the body: the value at the cursor sits inside the
+    // JSON body, so its path is not the root.
+    h.key("down");
+    h.key("v");
+    h.key("C");
+    assert!(
+        matches!(&h.app.overlay, Some(sendito_ui::overlay::Overlay::Picker(p))
+            if p.action == sendito_ui::overlay::PickAction::CopyAs)
+    );
+    let sc = h.screen();
+    assert!(
+        sc.contains("Copy as") && sc.contains("JSON Pointer"),
+        "{sc}"
+    );
+    // Esc parks the picker and brings the value window back.
+    h.key("esc");
+    assert!(matches!(
+        &h.app.overlay,
+        Some(sendito_ui::overlay::Overlay::Report(r)) if r.value_preview
+    ));
+    h.key("C");
+    h.key("down");
+    h.key("down");
+    h.key("enter");
+    // JSON Pointer: the clipboard holds an RFC 6901 pointer, the status
+    // names the format and the value window is open again.
+    assert!(
+        h.app.clipboard.text.starts_with('/'),
+        "clipboard: {:?}",
+        h.app.clipboard.text
+    );
+    let sc = h.screen();
+    assert!(sc.contains("copied JSON Pointer"), "{sc}");
+    assert!(matches!(
+        &h.app.overlay,
+        Some(sendito_ui::overlay::Overlay::Report(r)) if r.value_preview
+    ));
+    // The last item, Base64, copies non-pointer text.
+    h.key("C");
+    for _ in 0..4 {
+        h.key("down");
+    }
+    h.key("enter");
+    assert!(!h.app.clipboard.text.is_empty() && !h.app.clipboard.text.starts_with('/'));
+    let sc = h.screen();
+    assert!(sc.contains("copied Base64"), "{sc}");
+    h.key("esc");
+    assert!(h.app.overlay.is_none());
+}
+
+#[test]
 fn flow_history_resend() {
     let s = servers();
     let mut h = harness(&s, 110, 32);
@@ -1524,8 +2202,8 @@ fn flow_env_editor_outside_click_asks_when_dirty() {
         Some(Overlay::Confirm(ref c)) if matches!(c.action, ConfirmAction::EnvClose)
     ));
     assert!(h.screen().contains("Unsaved environment changes"));
-    // Discard closes for real.
-    h.key("right enter");
+    // Discard closes for real; Cancel has the focus, so go left once.
+    h.key("left enter");
     assert!(h.app.overlay.is_none());
 }
 
@@ -1653,6 +2331,43 @@ fn flow_env_editor_browses_for_a_file() {
         _ => panic!("the env editor did not come back"),
     };
     assert_eq!(value, "keys/a.pem");
+}
+
+/// F2 on a TLS path row of Settings browses for the file: the picked path
+/// is saved like a typed value, Esc goes back to the row.
+#[test]
+fn flow_settings_browses_for_a_tls_file() {
+    use sendito_ui::overlay::{Overlay, PickAction, SETTINGS, SettingId};
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    std::fs::write(h.dir.path().join("ca.pem"), "x").must();
+    h.key("ctrl+p");
+    h.type_text("setting: ca certificates");
+    h.key("enter");
+    match &h.app.overlay {
+        Some(Overlay::Settings(v)) => assert_eq!(SETTINGS[v.sel].0, SettingId::TlsCa),
+        _ => panic!("the settings dialog did not open"),
+    }
+
+    // Esc in the picker goes back to the row, nothing saved.
+    h.key("f2");
+    assert!(matches!(
+        h.app.overlay,
+        Some(Overlay::Picker(ref p)) if matches!(p.action, PickAction::SettingFile { .. })
+    ));
+    h.key("esc");
+    assert!(matches!(h.app.overlay, Some(Overlay::Settings(_))));
+    assert_eq!(h.app.project.config.http.tls.ca, None);
+
+    // A picked file saves like a typed value.
+    h.key("f2");
+    h.type_text("ca.pem");
+    h.key("enter");
+    match &h.app.overlay {
+        Some(Overlay::Settings(v)) => assert_eq!(SETTINGS[v.sel].0, SettingId::TlsCa),
+        _ => panic!("the settings dialog did not come back"),
+    }
+    assert_eq!(h.app.project.config.http.tls.ca.as_deref(), Some("ca.pem"));
 }
 
 /// A secret typed into a new env row is masked on screen right away,
@@ -2373,8 +3088,8 @@ fn flow_close_tab_with_open_session_asks() {
     ));
     assert_eq!(h.app.tabs.len(), n, "the tab is still open");
 
-    // Cancel keeps the tab and the open session.
-    h.key("right enter");
+    // Cancel has the focus and keeps the tab and the open session.
+    h.key("enter");
     assert!(h.app.overlay.is_none());
     assert_eq!(h.app.tabs.len(), n);
     assert!(
@@ -2386,13 +3101,223 @@ fn flow_close_tab_with_open_session_asks() {
 
     // Close confirms, then the unsaved edits still get their own prompt.
     h.key("ctrl+w c");
-    h.key("enter");
+    h.key("left enter");
     assert!(matches!(
         h.app.overlay,
         Some(Overlay::Confirm(ref c)) if matches!(c.action, ConfirmAction::CloseTab(_))
     ));
-    h.key("right enter"); // Discard
+    assert_eq!(
+        h.app.overlay.as_ref().and_then(|o| match o {
+            Overlay::Confirm(c) => Some(c.buttons[c.sel].as_str()),
+            _ => None,
+        }),
+        Some("Cancel")
+    );
+    h.key("left enter"); // Discard
     assert_eq!(h.app.tabs.len(), n - 1);
+}
+
+/// The top bar ends with the keys of the menu and of quit; a click on each
+/// runs it, and quit asks when a tab has unsaved changes.
+#[test]
+fn flow_top_bar_menu_and_quit_buttons() {
+    use sendito_ui::app::Hit;
+    use sendito_ui::overlay::{Overlay, TabChoice};
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    let menu = h.hit_rect(|hit| *hit == Hit::MenuButton);
+    let quit = h.hit_rect(|hit| *hit == Hit::QuitButton);
+    assert!(quit.x > menu.x && menu.x > 0);
+    h.click(menu.x + 1, menu.y);
+    assert!(matches!(h.app.overlay, Some(Overlay::Palette(_))));
+    h.key("esc");
+    // Nothing to keep: quit at once.
+    h.click(quit.x + 1, quit.y);
+    assert!(h.app.quit);
+
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "health");
+    h.type_text("x");
+    assert!(h.app.tabs[h.app.active].dirty());
+    let quit = h.hit_rect(|hit| *hit == Hit::QuitButton);
+    h.click(quit.x + 1, quit.y);
+    assert!(matches!(
+        h.app.overlay,
+        Some(Overlay::DirtyTabs(ref d)) if d.rows.len() == 1 && d.rows[0].1 == TabChoice::Save
+    ));
+    assert!(!h.app.quit);
+}
+
+/// Discarding an earlier tab during a quit keeps the active tab at its new
+/// index, so the saved session names the tab the user was on.
+#[test]
+fn flow_quit_keeps_the_active_tab_after_discarding_an_earlier_tab() {
+    use sendito_ui::app::Focus;
+    use sendito_ui::overlay::{Overlay, TabChoice};
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "health");
+    h.app.focus = Focus::Bar(1);
+    h.type_text("x");
+    let dirty = h.app.tab().must().id;
+    open(&mut h, "list users");
+    let active = h.app.tab().must().id;
+    open(&mut h, "get order");
+    assert_ne!(h.app.tab().must().id, active);
+    h.key("ctrl+w p");
+    assert_eq!(h.app.tab().must().id, active);
+    h.key("ctrl+q");
+    let Some(Overlay::DirtyTabs(ref d)) = h.app.overlay else {
+        panic!("the quit dialog is not open")
+    };
+    assert_eq!(d.rows, vec![(dirty, TabChoice::Save)]);
+    h.key("d enter");
+    assert!(h.app.quit);
+    assert_eq!(h.app.tabs.len(), 2);
+    assert_eq!(h.app.tabs[h.app.active].id, active);
+    assert_eq!(h.app.session().active_tab, 0);
+}
+
+/// A quit with unsaved tabs opens the "Close tabs?" dialog. Each row chooses
+/// `save` or `discard`: `save` writes the file, an unnamed tab asks for a
+/// name first, `discard` drops the tab before the session is written, and
+/// `Esc` stays.
+#[test]
+fn flow_quit_with_dirty_tabs_dialog() {
+    use sendito_ui::app::{Focus, Hit, OverlayHit};
+    use sendito_ui::overlay::{Overlay, PromptAction, TabChoice};
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "health");
+    let file = h.dir.path().join("health.toml");
+    let before = std::fs::read_to_string(&file).must();
+    h.app.focus = Focus::Bar(1);
+    h.type_text("x");
+    let health = h.app.tab().must().id;
+    h.key("ctrl+n");
+    h.type_text("/x");
+    let untitled = h.app.tab().must().id;
+    h.key("ctrl+q");
+    let Some(Overlay::DirtyTabs(ref d)) = h.app.overlay else {
+        panic!("the quit dialog is not open")
+    };
+    assert_eq!(
+        d.rows,
+        vec![(health, TabChoice::Save), (untitled, TabChoice::Save)]
+    );
+    let sc = h.screen();
+    assert!(
+        sc.contains("2 tabs have unsaved changes") && sc.contains("asks for a name"),
+        "{sc}"
+    );
+    // A click on `discard` of the first row, then one outside: the dialog stays.
+    let word = h.hit_rect(|hit| {
+        matches!(
+            hit,
+            Hit::Overlay(OverlayHit::DirtyChoice {
+                row: 0,
+                choice: TabChoice::Discard
+            })
+        )
+    });
+    h.click(word.x + 1, word.y);
+    let Some(Overlay::DirtyTabs(ref d)) = h.app.overlay else {
+        panic!("the quit dialog closed on a click")
+    };
+    assert_eq!(d.rows[0].1, TabChoice::Discard);
+    h.click(1, 1);
+    assert!(matches!(h.app.overlay, Some(Overlay::DirtyTabs(_))));
+    // Esc stays: nothing changes.
+    h.key("esc");
+    assert!(!h.app.quit && h.app.overlay.is_none() && h.app.tabs.len() == 2);
+
+    // Discard both: the tabs leave before the session is written, and the
+    // file on disk is as it was.
+    h.key("ctrl+q d down d enter");
+    assert!(h.app.quit);
+    assert!(h.app.tabs.is_empty());
+    assert!(h.app.session().tabs.is_empty());
+    assert_eq!(std::fs::read_to_string(&file).must(), before);
+
+    // `save` on a tab with a file writes it, then quits.
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "health");
+    let file = h.dir.path().join("health.toml");
+    h.app.focus = Focus::Bar(1);
+    h.type_text("x");
+    h.key("ctrl+q enter");
+    assert!(h.app.quit);
+    assert!(std::fs::read_to_string(&file).must().contains('x'));
+
+    // `save` on an unnamed tab asks for a name. Esc on that prompt ends the
+    // quit; the next save of that tab does not quit.
+    let mut h = harness(&s, 120, 40);
+    h.key("ctrl+n");
+    h.type_text("/x");
+    h.key("ctrl+q enter");
+    assert!(matches!(
+        h.app.overlay,
+        Some(Overlay::Prompt(ref p)) if matches!(p.action, PromptAction::SaveAs { closing: true, .. })
+    ));
+    assert!(!h.app.quit);
+    h.key("esc");
+    assert!(!h.app.quit && h.app.overlay.is_none() && h.app.tabs.len() == 1);
+    assert!(
+        h.app.closing.is_none(),
+        "cancelling the prompt ends the quit"
+    );
+    h.key("ctrl+s");
+    h.type_text("scratch");
+    h.key("enter");
+    assert!(!h.app.quit);
+    let t = h.app.tab().must();
+    assert!(t.path.is_some() && !t.dirty());
+
+    // The name accepted, the quit goes on.
+    let mut h = harness(&s, 120, 40);
+    h.key("ctrl+n");
+    h.type_text("/x");
+    h.key("ctrl+q enter");
+    h.type_text("scratch");
+    h.key("enter");
+    assert!(h.app.quit);
+    assert!(h.dir.path().join("scratch.toml").exists());
+}
+
+/// `Alt+Left` goes back to the tabs you visited and `Alt+Right` forward;
+/// a tab that opened since drops the way ahead.
+#[test]
+fn flow_tab_back_and_forward() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "health");
+    let first = h.app.tab().must().id;
+    open(&mut h, "list users");
+    let second = h.app.tab().must().id;
+    open(&mut h, "create user");
+    let third = h.app.tab().must().id;
+    let at = |h: &Harness| h.app.tab().must().id;
+    h.key("alt+left");
+    assert_eq!(at(&h), second);
+    h.key("alt+left");
+    assert_eq!(at(&h), first);
+    h.key("alt+left");
+    assert_eq!(at(&h), first, "nothing before the first tab");
+    h.key("alt+right");
+    assert_eq!(at(&h), second);
+    h.key("alt+right");
+    assert_eq!(at(&h), third);
+    h.key("alt+right");
+    assert_eq!(at(&h), third, "nothing after the last visit");
+    // Back, then another tab by click: the way ahead is gone.
+    h.key("alt+left alt+left");
+    assert_eq!(at(&h), first);
+    let (_, y) = h.find("list users").must();
+    let (x, _) = h.find("list users").must();
+    h.click(x, y);
+    assert_eq!(at(&h), second);
+    h.key("alt+right");
+    assert_eq!(at(&h), second, "the visit dropped the way ahead");
 }
 
 /// An in-flight unary request also asks before its tab closes.
@@ -2447,7 +3372,277 @@ fn flow_cancel_button_stops_running_request() {
     assert!(!h.screen().contains("nothing is running"));
 }
 
-/// Quitting with a live session asks too, even with no unsaved edits.
+/// The bell rings once, when a request runs for `[ui] bell_after_s`; 0
+/// turns it off.
+#[test]
+fn flow_bell_after_a_long_request() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    h.app.project.config.ui.bell_after_s = 1;
+    open(&mut h, "list users");
+    h.app.focus = sendito_ui::app::Focus::Bar(1);
+    h.key("ctrl+a");
+    h.type_text(&format!("{}/delay/5000", s.http.url()));
+    h.key("f5");
+    h.wait_for("sending", 5);
+    h.app.tick();
+    assert!(!h.app.bell);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    h.app.tick();
+    assert!(h.app.bell);
+    h.app.bell = false;
+    // Once per request: the next tick does not ring again.
+    h.app.tick();
+    assert!(!h.app.bell);
+    // Off: a new request does not ring.
+    h.app.project.config.ui.bell_after_s = 0;
+    h.key("ctrl+w x");
+    h.wait_idle(5);
+    h.key("f5");
+    h.wait_for("sending", 5);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    h.app.tick();
+    assert!(!h.app.bell);
+    h.key("ctrl+w x");
+    h.wait_idle(5);
+}
+
+/// A file written by another program while Sendito runs: a clean tab takes
+/// the new file, a dirty tab keeps its edits and is told once, `:revert`
+/// loads the file again and a config change applies without a restart.
+#[test]
+fn flow_external_changes_reload() {
+    use sendito_ui::overlay::{ConfirmAction, Overlay};
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "list users");
+    let file = |h: &Harness, url: &str| {
+        common::write(
+            h.dir.path(),
+            "Users/list users.toml",
+            &format!(
+                "kind = \"http\"\nmethod = \"GET\"\nurl = \"{url}\"\n\n[[params]]\nname = \
+                 \"page\"\nvalue = \"1\"\n\n[[headers]]\nname = \"Accept\"\nvalue = \
+                 \"application/json\"\n\n[auth]\ntype = \"bearer\"\ntoken = \"{{token}}\"\n"
+            ),
+        );
+    };
+    let status = |h: &Harness| h.app.status.as_ref().map(|s| s.0.clone());
+    let look_again = |h: &mut Harness| {
+        h.app.stamps.1 = std::time::Instant::now() - std::time::Duration::from_secs(3);
+        h.app.tick()
+    };
+
+    // A clean tab takes the new file and says so. Its pin and its watch stay.
+    h.key("ctrl+w P");
+    h.app.run_command("watch 60");
+    assert!(h.app.tab().unwrap().pinned);
+    assert!(h.app.tab().unwrap().watch.is_some());
+    file(&h, "{{base_url}}/users/7");
+    assert!(look_again(&mut h));
+    assert!(
+        matches!(h.app.tab().unwrap().model, sendito_core::Request::Http(ref r) if r.url.ends_with("/users/7"))
+    );
+    assert!(!h.app.tab().unwrap().dirty());
+    assert!(h.app.tab().unwrap().pinned, "reload keeps the pin");
+    assert!(
+        h.app.tab().unwrap().watch.is_some(),
+        "reload keeps the watch"
+    );
+    assert_eq!(
+        status(&h).as_deref(),
+        Some("Users/list users.toml reloaded")
+    );
+
+    // A dirty tab keeps its edits and is told once.
+    h.app.focus = sendito_ui::app::Focus::Bar(1);
+    h.key("ctrl+a");
+    h.type_text("{{base_url}}/edited");
+    assert!(h.app.tab().unwrap().dirty());
+    file(&h, "{{base_url}}/users/8");
+    assert!(look_again(&mut h));
+    assert!(
+        matches!(h.app.tab().unwrap().model, sendito_core::Request::Http(ref r) if r.url.ends_with("/edited"))
+    );
+    assert_eq!(
+        status(&h).as_deref(),
+        Some("Users/list users.toml changed on disk: :revert loads the file, Ctrl+S overwrites")
+    );
+    assert!(h.app.tab().unwrap().external);
+    h.app.status = None;
+    file(&h, "{{base_url}}/users/9");
+    assert!(look_again(&mut h));
+    assert_eq!(status(&h), None);
+
+    // `:revert` asks on a dirty tab; "Drop edits" loads the file again.
+    h.key("ctrl+p");
+    h.type_text(":revert");
+    h.key("enter");
+    assert!(matches!(
+        h.app.overlay,
+        Some(Overlay::Confirm(ref c)) if matches!(c.action, ConfirmAction::Revert(_))
+    ));
+    h.key("left enter");
+    assert!(h.app.overlay.is_none());
+    assert!(
+        matches!(h.app.tab().unwrap().model, sendito_core::Request::Http(ref r) if r.url.ends_with("/users/9"))
+    );
+    assert!(!h.app.tab().unwrap().dirty());
+    assert!(!h.app.tab().unwrap().external);
+    assert!(h.app.tab().unwrap().pinned, "revert keeps the pin");
+    assert!(
+        h.app.tab().unwrap().watch.is_some(),
+        "revert keeps the watch"
+    );
+
+    // A save from Sendito does not count as an external change.
+    h.key("ctrl+s");
+    assert_eq!(status(&h).as_deref(), Some("saved Users/list users.toml"));
+    h.app.status = None;
+    h.app.stamps.1 = std::time::Instant::now() - std::time::Duration::from_secs(3);
+    assert!(!h.app.tick());
+    assert_eq!(status(&h), None);
+
+    // A config change applies without a restart: the ignore list and the
+    // collection name too.
+    assert!(h.app.tree.rows.iter().any(|r| r.rel == "Orders"));
+    common::write(
+        h.dir.path(),
+        ".sendito/config.toml",
+        "[collection]\nname = \"renamed\"\nignore = [\"Orders\"]\n\n[ui]\nmouse = false\n",
+    );
+    assert!(look_again(&mut h));
+    assert!(!h.app.project.config.ui.mouse);
+    assert!(!h.app.tree.rows.iter().any(|r| r.rel == "Orders"));
+    assert_eq!(h.app.project.name, "renamed");
+    assert_eq!(status(&h).as_deref(), Some("config reloaded"));
+
+    // A file that cannot be parsed is reported as such, not as gone.
+    common::write(
+        h.dir.path(),
+        "Users/list users.toml",
+        "kind = \"http\"\nmethod = [",
+    );
+    assert!(look_again(&mut h));
+    assert!(
+        status(&h)
+            .as_deref()
+            .is_some_and(|s| s.contains("cannot be loaded")),
+        "{:?}",
+        status(&h)
+    );
+    assert!(h.app.tab().unwrap().external);
+
+    // A save clears the flag, so a later change is reported again.
+    h.key("ctrl+s");
+    assert!(!h.app.tab().unwrap().external);
+    h.app.status = None;
+    h.app.focus = sendito_ui::app::Focus::Bar(1);
+    h.key("ctrl+a");
+    h.type_text("{{base_url}}/edited again");
+    file(&h, "{{base_url}}/users/10");
+    assert!(look_again(&mut h));
+    assert!(
+        status(&h)
+            .as_deref()
+            .is_some_and(|s| s.contains("changed on disk: :revert")),
+        "{:?}",
+        status(&h)
+    );
+}
+
+/// Two dirty tabs whose files changed on disk: one status message lists
+/// both names after the count and the fix.
+#[test]
+fn flow_external_changes_lists_all_files() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "list users");
+    open(&mut h, "health");
+    assert_eq!(h.app.tabs.len(), 2);
+    // Dirty both tabs with a typed URL.
+    h.app.focus = sendito_ui::app::Focus::Bar(1);
+    h.key("ctrl+a");
+    h.type_text("{{base_url}}/edited2");
+    h.key("ctrl+w p");
+    h.app.focus = sendito_ui::app::Focus::Bar(1);
+    h.key("ctrl+a");
+    h.type_text("{{base_url}}/edited");
+    assert!(h.app.tabs.iter().all(|t| t.dirty()));
+    common::write(
+        h.dir.path(),
+        "Users/list users.toml",
+        "kind = \"http\"\nmethod = \"GET\"\nurl = \"{{base_url}}/users/7\"\n",
+    );
+    common::write(
+        h.dir.path(),
+        "health.toml",
+        "kind = \"http\"\nmethod = \"GET\"\nurl = \"{{base_url}}/status/201\"\n",
+    );
+    h.app.stamps.1 = std::time::Instant::now() - std::time::Duration::from_secs(3);
+    h.app.tick();
+    let status = h.app.status.as_ref().map(|s| s.0.clone());
+    assert_eq!(
+        status.as_deref(),
+        Some(
+            "2 files changed on disk: :revert loads the file, Ctrl+S overwrites — \
+             Users/list users.toml, health.toml"
+        )
+    );
+}
+
+/// `:revert` on a running request keeps the running handle, so the status
+/// and cancel still work and the response arrives.
+#[test]
+fn flow_revert_keeps_running_tab() {
+    use sendito_ui::keymap::Action;
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "health");
+    h.app.focus = sendito_ui::app::Focus::Bar(1);
+    h.key("ctrl+a");
+    h.type_text(&format!("{}/delay/5000", s.http.url()));
+    h.key("f5");
+    h.wait_for("sending", 5);
+    assert!(h.app.tab().unwrap().running.is_some());
+    h.key("ctrl+p");
+    h.type_text(":revert");
+    h.key("enter");
+    h.key("left enter");
+    assert!(h.app.overlay.is_none());
+    let t = h.app.tab().unwrap();
+    assert!(!t.dirty());
+    assert!(t.running.is_some(), "revert keeps the running request");
+    h.app.dispatch(Action::Cancel);
+    h.wait_idle(5);
+}
+
+/// A config change reports the warning of an environment theme that does
+/// not exist.
+#[test]
+fn flow_external_config_reports_a_bad_env_theme() {
+    use sendito_ui::app::StatusKind;
+    let mut h = harness(&servers(), 120, 40);
+    h.app.set_env(Some("staging".into()));
+    common::write(
+        h.dir.path(),
+        ".sendito/environments/staging.toml",
+        "theme = \"nope\"\n\n[variables]\nbase_url = \"https://staging.example.com\"\n",
+    );
+    common::write(
+        h.dir.path(),
+        ".sendito/config.toml",
+        "[collection]\nname = \"demo\"\n# changed\n",
+    );
+    h.app.stamps.1 = std::time::Instant::now() - std::time::Duration::from_secs(3);
+    assert!(h.app.tick());
+    let (msg, kind, _) = h.app.status.as_ref().must();
+    assert_eq!(*kind, StatusKind::Warn);
+    assert!(msg.contains("no theme named \"nope\""), "{msg}");
+}
+
+/// Quitting with a live session asks too: the dialog notes the tabs that
+/// still run, and `d` discards the unsaved tab and quits.
 #[test]
 fn flow_quit_with_live_session_asks() {
     use sendito_ui::overlay::Overlay;
@@ -2461,17 +3656,67 @@ fn flow_quit_with_live_session_asks() {
     h.wait_for("101 Switching Protocols", 10);
 
     h.key("ctrl+q");
-    assert!(matches!(h.app.overlay, Some(Overlay::Confirm(_))));
+    let Some(Overlay::DirtyTabs(ref d)) = h.app.overlay else {
+        panic!("the quit dialog is not open")
+    };
+    assert_eq!(d.rows.len(), 1);
     let sc = h.screen();
-    assert!(sc.contains("still running"), "{sc}");
+    assert!(
+        sc.contains("unsaved changes") && sc.contains("still running"),
+        "{sc}"
+    );
     assert!(!h.app.quit);
 
-    // Cancel stays; Quit quits.
-    h.key("right enter");
-    assert!(!h.app.quit);
-    h.key("ctrl+q");
-    h.key("enter");
+    // Esc stays; `d` discards the tab and quits.
+    h.key("esc");
+    assert!(!h.app.quit && h.app.overlay.is_none());
+    h.key("ctrl+q d enter");
     assert!(h.app.quit);
+}
+
+/// Quitting with two live tabs and no unsaved edits names the count of live
+/// tabs, not the format placeholder.
+#[test]
+fn flow_quit_with_two_live_tabs_asks() {
+    use sendito_ui::keymap::Action;
+    use sendito_ui::overlay::Overlay;
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    for name in ["slow one", "slow two"] {
+        common::write(
+            h.dir.path(),
+            &format!("{name}.toml"),
+            "kind = \"http\"\nmethod = \"GET\"\nurl = \"{{base_url}}/delay/5000\"\n",
+        );
+    }
+    h.app.rescan();
+    open(&mut h, "slow one");
+    h.key("f5");
+    h.wait_for("sending", 5);
+    open(&mut h, "slow two");
+    h.key("f5");
+    h.wait_for("sending", 5);
+    assert_eq!(h.app.tabs.iter().filter(|t| t.running.is_some()).count(), 2);
+    assert!(h.app.tabs.iter().all(|t| !t.dirty()));
+    h.key("ctrl+q");
+    let Some(Overlay::Confirm(ref c)) = h.app.overlay else {
+        panic!("the quit dialog is not open")
+    };
+    assert!(
+        c.message
+            .contains("2 tabs have a request or session still running. Quit anyway?"),
+        "{}",
+        c.message
+    );
+    assert!(!c.message.contains("{live}"), "{}", c.message);
+    assert_eq!(c.sel, 1, "Cancel has the focus");
+    assert!(!h.app.quit);
+    h.key("esc");
+    h.app.dispatch(Action::Cancel);
+    h.wait_idle(5);
+    h.key("ctrl+w p");
+    h.app.dispatch(Action::Cancel);
+    h.wait_idle(5);
 }
 
 #[test]
@@ -2552,6 +3797,14 @@ fn flow_mcp_editor_adds_and_keeps_servers() {
     // So did the stdio entry's arguments.
     assert!(text.contains("\"@mcp/server-fs\""), "{text}");
     assert_eq!(h.app.project.config.mcp.servers.len(), 3);
+    h.app.status = None;
+    h.app.stamps.1 = std::time::Instant::now() - std::time::Duration::from_secs(3);
+    h.app.tick();
+    assert!(
+        h.app.status.is_none(),
+        "an own MCP config write is not an external change: {:?}",
+        h.app.status
+    );
 }
 
 /// With the project scope, the editor shows and writes only the project
@@ -2672,11 +3925,11 @@ fn flow_mcp_editor_asks_before_discarding() {
         Some(Overlay::Confirm(ref c)) if matches!(c.action, ConfirmAction::RecordsClose)
     ));
     assert!(h.screen().contains("Unsaved changes"));
-    // Cancel keeps the editor and the new entry.
-    h.key("right right enter");
+    // Cancel has the focus and keeps the editor and the new entry.
+    h.key("enter");
     assert!(matches!(h.app.overlay, Some(Overlay::Records(ref e)) if e.records.len() == 1));
     // Discard closes without writing.
-    h.key("esc right enter");
+    h.key("esc left enter");
     assert!(h.app.overlay.is_none());
     let text = std::fs::read_to_string(h.dir.path().join(".sendito/config.toml")).must();
     assert!(!text.contains("[mcp.servers"), "{text}");
@@ -2708,6 +3961,14 @@ fn flow_mcp_add_command_writes_the_project_config() {
                 _ => "",
             }),
         Some("http://127.0.0.1:9/mcp")
+    );
+    h.app.status = None;
+    h.app.stamps.1 = std::time::Instant::now() - std::time::Duration::from_secs(3);
+    h.app.tick();
+    assert!(
+        h.app.status.is_none(),
+        "an own mcpadd write is not an external change: {:?}",
+        h.app.status
     );
 
     // The name is required; without it the command says how to use it.
@@ -3417,6 +4678,34 @@ fn flow_settings_scope_survives_a_restart() {
     assert!(h.screen().contains("project"), "{}", h.screen());
 }
 
+/// `ui.reopen_tabs` off: a restart keeps the layout but opens no tabs.
+#[test]
+fn flow_reopen_tabs_off_keeps_the_layout() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "list users");
+    open(&mut h, "health");
+    h.app.layout.sidebar_width = 42;
+    h.app.layout.request_pct = 60;
+    h.app.save_session();
+    common::write(
+        h.dir.path(),
+        ".sendito/config.toml",
+        "[collection]\nname = \"demo\"\n\n[ui]\nreopen_tabs = false\n",
+    );
+    h.reopen();
+    assert!(h.app.tabs.is_empty(), "no tab opens");
+    assert_eq!(h.app.layout.sidebar_width, 42);
+    assert_eq!(h.app.layout.request_pct, 60);
+    // The setting is listed in Settings and can be toggled there.
+    h.app.run_command("settings");
+    select_setting(&mut h, "Reopen tabs");
+    h.draw();
+    assert!(h.screen().contains("‹ Off ›"), "{}", h.screen());
+    h.key("enter");
+    assert!(h.app.project.config.ui.reopen_tabs);
+}
+
 /// Opens the settings, sets the scope to the project file and closes them.
 fn save_to_project(h: &mut Harness) {
     h.app.config_scope = sendito_ui::overlay::ConfigScope::Project;
@@ -3676,6 +4965,14 @@ fn flow_keymap_editor() {
     let file = project_file(&h);
     assert!(file.contains("[keymap.all]"), "{file}");
     assert!(file.contains("save = [\"Ctrl+G\", \"F9\"]"), "{file}");
+    h.app.status = None;
+    h.app.stamps.1 = std::time::Instant::now() - std::time::Duration::from_secs(3);
+    h.app.tick();
+    assert!(
+        h.app.status.is_none(),
+        "an own config write is not an external change: {:?}",
+        h.app.status
+    );
     // Esc cancels a recording; Del restores the default keys.
     h.key("enter esc");
     assert!(h.screen().contains("recording cancelled"), "{}", h.screen());
@@ -3712,6 +5009,183 @@ fn flow_palette_finds_settings_and_commands() {
     h.type_text("rescan");
     h.key("enter");
     assert!(h.screen().contains("collection read from disk again"));
+}
+
+/// The palette keeps the texts it ran in memory: Ctrl+Up walks back,
+/// Ctrl+Down forward and brings the draft back at the end. The history dies
+/// with the process.
+#[test]
+fn flow_palette_remembers_commands() {
+    use sendito_ui::overlay::Overlay;
+    let mut h = harness(&servers(), 120, 40);
+    h.key("ctrl+p");
+    h.type_text(":rescan");
+    h.key("enter");
+    assert!(h.screen().contains("collection read from disk again"));
+    // The hint names the key only once the history is not empty.
+    h.key("ctrl+p");
+    assert!(h.screen().contains("previous"), "{}", h.screen());
+    h.key("ctrl+up");
+    match &h.app.overlay {
+        Some(Overlay::Palette(p)) => assert_eq!(p.input.text(), ":rescan"),
+        _ => panic!("the palette closed"),
+    }
+    // Enter runs the command again.
+    h.key("enter");
+    assert!(h.screen().contains("collection read from disk again"));
+    // Ctrl+Up saves the draft, Ctrl+Down at the end brings it back.
+    h.key("ctrl+p");
+    h.key("ctrl+up");
+    h.key("ctrl+down");
+    match &h.app.overlay {
+        Some(Overlay::Palette(p)) => {
+            assert_eq!(p.input.text(), "");
+            assert_eq!(p.history_pos, None);
+        }
+        _ => panic!("the palette closed"),
+    }
+    h.key("esc");
+    // The last 100 entries stay, without a repeat of the last one.
+    for i in 0..120 {
+        h.app.remember_command(&format!(":cmd {i}"));
+    }
+    assert_eq!(h.app.command_history.len(), 100);
+    assert_eq!(h.app.command_history[0], ":cmd 20");
+    h.app.remember_command(":cmd 119");
+    assert_eq!(h.app.command_history.len(), 100);
+    h.app.remember_command(":other");
+    assert_eq!(
+        h.app.command_history.last().map(String::as_str),
+        Some(":other")
+    );
+}
+
+/// An edit leaves the history: Ctrl+Up keeps the edited text as the new
+/// draft, and Ctrl+Down brings it back.
+#[test]
+fn flow_palette_history_edit_starts_again() {
+    use sendito_ui::overlay::Overlay;
+    let mut h = harness(&servers(), 120, 40);
+    h.app.remember_command(":rescan");
+    h.key("ctrl+p");
+    h.key("ctrl+up");
+    h.type_text(" x");
+    match &h.app.overlay {
+        Some(Overlay::Palette(p)) => {
+            assert_eq!(p.input.text(), ":rescan x");
+            assert_eq!(p.history_pos, None);
+            assert_eq!(p.draft, None);
+        }
+        _ => panic!("the palette closed"),
+    }
+    // The edited text is the draft now: Ctrl+Up shows the entry again.
+    h.key("ctrl+up");
+    match &h.app.overlay {
+        Some(Overlay::Palette(p)) => {
+            assert_eq!(p.input.text(), ":rescan");
+            assert_eq!(p.draft.as_deref(), Some(":rescan x"));
+        }
+        _ => panic!("the palette closed"),
+    }
+    h.key("ctrl+down");
+    match &h.app.overlay {
+        Some(Overlay::Palette(p)) => assert_eq!(p.input.text(), ":rescan x"),
+        _ => panic!("the palette closed"),
+    }
+}
+
+/// The palette lists a "Help: <page>" row per page of the help; Enter opens
+/// the page, and a word of its text finds the row.
+#[test]
+fn flow_palette_lists_help_pages() {
+    use sendito_ui::overlay::Overlay;
+    let mut h = harness(&servers(), 120, 40);
+    h.key("ctrl+p");
+    h.type_text("help: graphql");
+    match &h.app.overlay {
+        Some(Overlay::Palette(p)) => {
+            let rows: Vec<&str> = p.visible().iter().map(|i| p.items[*i].1.as_str()).collect();
+            assert_eq!(rows[0], "Help: GraphQL request", "{rows:?}");
+            assert!(rows.iter().all(|r| r.starts_with("Help: ")), "{rows:?}");
+        }
+        _ => panic!("the palette did not open"),
+    }
+    h.key("enter");
+    match &h.app.overlay {
+        Some(Overlay::Help(help)) => {
+            assert_eq!(help.sections[help.sel].name, "GraphQL request");
+        }
+        _ => panic!("the help did not open on the page"),
+    }
+}
+
+/// The palette lists the help first, then cancel while a request runs, then
+/// the commands by Ctrl+W group. The actions that do nothing now come last,
+/// and Enter on one of them refuses it with the reason.
+#[test]
+fn flow_palette_orders_actions_by_availability() {
+    use sendito_ui::keymap::{Action, MenuGroup, menu_entry};
+    use sendito_ui::overlay::{Overlay, PaletteItem};
+    fn actions(h: &Harness) -> (Vec<Action>, Vec<usize>) {
+        let Some(Overlay::Palette(p)) = &h.app.overlay else {
+            panic!("the palette did not open")
+        };
+        let a: Vec<Action> = p
+            .items
+            .iter()
+            .filter_map(|(it, _, _)| match it {
+                PaletteItem::Action(a) => Some(*a),
+                _ => None,
+            })
+            .collect();
+        (a, p.inert.clone())
+    }
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    // The start screen has no request: send, cancel and save do nothing.
+    h.app.open_palette("");
+    let (a, inert) = actions(&h);
+    assert_eq!(a[0], Action::Help);
+    for x in [Action::Send, Action::Cancel, Action::Save] {
+        let i = a.iter().position(|y| *y == x).must();
+        assert!(inert.contains(&i), "{x:?} should be inert");
+    }
+    // The inert rows are one block at the end of the actions.
+    let first = inert[0];
+    assert!(inert.windows(2).all(|w| w[1] == w[0] + 1));
+    assert!(
+        a.iter()
+            .enumerate()
+            .all(|(i, _)| inert.contains(&i) || i < first)
+    );
+    h.key("esc");
+    // Enter on a dim row refuses the action and closes the palette.
+    h.app.open_palette("");
+    h.type_text("send the request");
+    h.key("enter");
+    assert!(h.app.overlay.is_none());
+    assert!(!h.app.is_busy());
+    let sc = h.screen();
+    assert!(sc.contains("does not apply"), "{sc}");
+    // While a request runs, cancel comes right after the help, and the
+    // first group of commands is that of the request.
+    open(&mut h, "health");
+    h.app.tabs[h.app.active]
+        .ed
+        .url
+        .set_text("{{base_url}}/delay/5000");
+    h.key("f5");
+    assert!(h.app.is_busy());
+    h.app.open_palette("");
+    let (a, inert) = actions(&h);
+    assert_eq!(a[1], Action::Cancel);
+    assert!(!inert.contains(&1));
+    assert_eq!(menu_entry(a[2]).0, MenuGroup::Request);
+    assert!(inert.contains(&a.iter().position(|y| *y == Action::Send).must()));
+    h.key("esc");
+    h.app.dispatch(Action::Cancel);
+    h.pump();
+    assert!(!h.app.is_busy());
 }
 
 #[test]
@@ -3767,6 +5241,45 @@ fn flow_theme_picker_applies_the_theme() {
     // ← → still step through the themes.
     h.key("right");
     assert_eq!(h.app.project.config.ui.theme, "gruvbox");
+}
+
+#[test]
+fn flow_theme_editor_previews_cancels_and_saves_a_copy() {
+    use ratatui::style::Color;
+    use sendito_ui::overlay::Overlay;
+    use sendito_ui::theme::color_toml;
+    let mut h = harness(&servers(), 120, 40);
+    let dir = h.app.project.theme_dirs.last().must().clone();
+    let active = h.app.theme_name.clone();
+    h.app.run_command("theme");
+    h.type_text("new theme: copy");
+    h.key("enter");
+    assert!(matches!(h.app.overlay, Some(Overlay::ThemeEditor(_))));
+    h.key("esc");
+    assert_eq!(h.app.theme_name, active);
+    assert!(!dir.exists());
+
+    h.app.run_command("theme new dusk");
+    h.paste("test-copy");
+    h.key("tab");
+    h.paste("#123456");
+    // The preview shows the typed color as the terminal shows it: a terminal
+    // without true color gets the nearest 256 color.
+    let mut typed = sendito_ui::theme::Theme::dusk();
+    typed.set_color("bg", Color::Rgb(0x12, 0x34, 0x56));
+    assert_eq!(h.app.theme.bg, typed.for_terminal().bg);
+    h.key("ctrl+s");
+    assert!(h.screen().contains("Save theme copy"));
+    assert!(!dir.join("test-copy.toml").exists());
+    h.key("esc");
+    assert!(matches!(h.app.overlay, Some(Overlay::ThemeEditor(_))));
+    h.key("ctrl+s enter");
+    assert_eq!(h.app.theme_name, "test-copy");
+    assert!(dir.join("test-copy.toml").is_file());
+    assert_eq!(
+        color_toml(h.app.themes.theme_full("test-copy").bg),
+        "\"#123456\""
+    );
 }
 
 /// The `theme` of an environment shows while it is active, and the top bar
@@ -4713,4 +6226,569 @@ fn flow_http_failure_hint() {
         ),
         "{body}"
     );
+}
+
+/// The index of the tree row under a screen position, from the hits of the
+/// last draw.
+fn tree_row_at(h: &Harness, x: u16, y: u16) -> usize {
+    use sendito_ui::app::Hit;
+    h.app
+        .hits
+        .iter()
+        .filter_map(|(r, hit)| match hit {
+            Hit::TreeRow(i) if r.contains((x, y).into()) => Some(*i),
+            _ => None,
+        })
+        .next_back()
+        .must()
+}
+
+/// The right button on a tree row selects the row and lists the commands of
+/// the tree at the pointer. Enter runs the first one, "open": it expands a
+/// folder and opens a request.
+#[test]
+fn flow_context_menu_on_a_tree_row() {
+    use sendito_ui::keymap::Action;
+    let mut h = harness(&servers(), 120, 40);
+    h.draw();
+    let (x, y) = h.find("Users").must();
+    let row = tree_row_at(&h, x + 1, y);
+    h.right_click(x + 1, y);
+    assert_eq!(
+        h.app.tree.selected, row,
+        "the right button selects the folder"
+    );
+    let menu = h.app.menu.as_ref().must();
+    assert_eq!(menu.title, "Sidebar tree");
+    assert_eq!(menu.command(0), Some(Action::TreeOpen));
+    assert_eq!(menu.at, (x + 1, y), "the menu opens at the pointer");
+    h.key("enter");
+    assert!(h.app.menu.is_none(), "Enter closes the menu");
+    assert!(
+        h.app.tabs.is_empty(),
+        "Enter expanded the folder, it did not open a tab"
+    );
+    // The request under the folder.
+    let (x, y) = h.find("list users").must();
+    let row = tree_row_at(&h, x + 1, y);
+    h.right_click(x + 1, y);
+    assert_eq!(
+        h.app.tree.selected, row,
+        "the right button selects the request"
+    );
+    assert!(row > 0);
+    assert_eq!(h.app.menu.as_ref().must().at, (x + 1, y));
+    assert!(h.app.tabs.is_empty(), "the right button does not open it");
+    h.key("enter");
+    assert_eq!(h.app.tabs.len(), 1, "Enter ran 'open'");
+}
+
+/// A click on the border of the menu keeps it, a click on a row runs the
+/// command, and a click elsewhere closes the menu.
+#[test]
+fn flow_context_menu_takes_the_mouse() {
+    use sendito_ui::app::Hit;
+    use sendito_ui::keymap::Action;
+    let mut h = harness(&servers(), 120, 40);
+    h.key("ctrl+w h down enter");
+    let (x, y) = h.find("list users").must();
+    h.right_click(x + 1, y);
+    let menu = h.hit_rect(|hit| matches!(hit, Hit::Menu(None)));
+    let before = h.app.tabs.len();
+    // The top-left corner is the border of the box.
+    h.click(menu.x, menu.y);
+    assert!(h.app.menu.is_some(), "a click on the border keeps the menu");
+    let open = h.hit_rect(|hit| matches!(hit, Hit::Menu(Some(Action::TreeOpen))));
+    h.click(open.x + 2, open.y);
+    assert!(h.app.menu.is_none(), "a click on a row closes the menu");
+    assert_eq!(h.app.tabs.len(), before + 1, "the click ran 'open'");
+    // Open it again on the last tree row, then click outside: the response
+    // pane, far from the menu.
+    let row = h.hit_rect(|hit| matches!(hit, Hit::TreeRow(_)));
+    h.right_click(row.x + 4, row.y);
+    assert!(h.app.menu.is_some());
+    h.click(119, 20);
+    assert!(h.app.menu.is_none(), "a click outside closes the menu");
+}
+
+/// The right button on a button of the request strip focuses the strip and
+/// opens its menu; it does not press the button.
+#[test]
+fn flow_context_menu_does_not_press_a_button() {
+    use sendito_ui::app::{Focus, Hit};
+    let mut h = harness(&servers(), 120, 40);
+    open(&mut h, "list users");
+    let send = h.hit_rect(|hit| matches!(hit, Hit::Bar(2)));
+    h.right_click(send.x + 1, send.y);
+    assert_eq!(
+        h.app.focus,
+        Focus::Bar(2),
+        "the right button focuses the strip"
+    );
+    assert_eq!(h.app.menu.as_ref().must().title, "Request");
+    let t = h.app.tab().must();
+    assert!(t.running.is_none(), "the right button does not send");
+    assert!(t.response.is_none(), "the right button does not send");
+}
+
+/// The right button on a part of the screen without commands opens the
+/// palette.
+#[test]
+fn flow_context_menu_outside_a_pane_opens_the_palette() {
+    use sendito_ui::app::Hit;
+    use sendito_ui::overlay::Overlay;
+    let mut h = harness(&servers(), 120, 40);
+    h.draw();
+    let new_tab = h.hit_rect(|hit| matches!(hit, Hit::NewTab));
+    h.right_click(new_tab.x, new_tab.y);
+    assert!(matches!(h.app.overlay, Some(Overlay::Palette(_))));
+    assert!(h.app.menu.is_none());
+}
+
+/// A command of the menu that no longer applies when it is chosen is refused
+/// with a reason.
+#[test]
+fn flow_context_menu_refuses_a_stale_command() {
+    use sendito_ui::app::{Focus, StatusKind};
+    use sendito_ui::keymap::Action;
+    let mut h = harness(&servers(), 120, 40);
+    h.key("ctrl+w h down enter");
+    let (x, y) = h.find("list users").must();
+    h.right_click(x + 1, y);
+    assert_eq!(
+        h.app.menu.as_ref().must().command(0),
+        Some(Action::TreeOpen)
+    );
+    // The focus leaves the tree while the menu is open.
+    h.app.focus = Focus::RespBody;
+    h.key("enter");
+    let (msg, kind, _) = h.app.status.as_ref().must();
+    assert!(msg.contains("no longer applies here"), "{msg}");
+    assert_eq!(*kind, StatusKind::Warn);
+    assert!(h.app.menu.is_none(), "the menu closes");
+    assert!(h.app.tabs.is_empty(), "nothing opened");
+}
+
+/// The commands of the menu that is open.
+fn menu_commands(h: &Harness) -> Vec<Action> {
+    let menu = h.app.menu.as_ref().must();
+    (0..menu.rows.len())
+        .filter_map(|i| menu.command(i))
+        .collect()
+}
+
+/// The menu lists only the commands that apply to what is pointed at, so a
+/// row never leads to a refusal: at the start screen the tree has no send,
+/// save or cancel; a clean request has no save; a changed one has it.
+#[test]
+fn flow_context_menu_lists_only_what_applies() {
+    use sendito_ui::app::Hit;
+    use sendito_ui::keymap::Action;
+    let mut h = harness(&servers(), 120, 40);
+    h.key("ctrl+w h down enter");
+    let (x, y) = h.find("list users").must();
+    h.right_click(x + 1, y);
+    let listed = menu_commands(&h);
+    for a in [
+        Action::TreeOpen,
+        Action::ToggleFavorite,
+        Action::TreeNewRequest,
+    ] {
+        assert!(listed.contains(&a), "{a:?} applies to a request row");
+    }
+    for a in [Action::Send, Action::Save, Action::Cancel, Action::CloseTab] {
+        assert!(!listed.contains(&a), "{a:?} needs a tab");
+    }
+    // A clean request: send applies, save does not.
+    open(&mut h, "list users");
+    let send = h.hit_rect(|hit| matches!(hit, Hit::Bar(2)));
+    h.right_click(send.x + 1, send.y);
+    let listed = menu_commands(&h);
+    assert!(listed.contains(&Action::Send));
+    assert!(
+        !listed.contains(&Action::Save),
+        "a clean request needs no save"
+    );
+    assert!(!listed.contains(&Action::Cancel), "nothing runs");
+    assert!(!listed.contains(&Action::TreeOpen), "not a tree command");
+    // Change the endpoint: save applies.
+    let url = h.hit_rect(|hit| matches!(hit, Hit::Bar(1)));
+    h.click(url.x + 2, url.y);
+    h.type_text("/x");
+    assert!(h.app.tab().must().dirty());
+    h.right_click(send.x + 1, send.y);
+    assert!(menu_commands(&h).contains(&Action::Save));
+}
+
+/// The up and down keys skip the titles of the groups: every step lands on a
+/// command, and the selection stops at the first and the last one.
+#[test]
+fn flow_context_menu_skips_the_group_titles() {
+    use sendito_ui::app::MenuRow;
+    let mut h = harness(&servers(), 120, 40);
+    h.key("ctrl+w h down enter");
+    let (x, y) = h.find("list users").must();
+    h.right_click(x + 1, y);
+    let listed = menu_commands(&h);
+    let n = listed.len();
+    assert!(n > 1);
+    for a in &listed[1..] {
+        h.key("down");
+        let menu = h.app.menu.as_ref().must();
+        assert_eq!(menu.command(menu.sel), Some(*a));
+    }
+    for _ in 0..2 {
+        h.key("down");
+    }
+    let menu = h.app.menu.as_ref().must();
+    assert_eq!(
+        menu.command(menu.sel),
+        Some(listed[n - 1]),
+        "down stops at the last command"
+    );
+    for _ in 0..n + 1 {
+        h.key("up");
+    }
+    let menu = h.app.menu.as_ref().must();
+    assert_eq!(
+        menu.command(menu.sel),
+        Some(listed[0]),
+        "up stops at the first command"
+    );
+    // The tree commands come first without a title; the global commands
+    // follow, each group under its title.
+    assert!(matches!(menu.rows[0], MenuRow::Command(..)));
+    let groups = menu
+        .rows
+        .iter()
+        .filter(|r| matches!(r, MenuRow::Group(_)))
+        .count();
+    assert!(groups >= 2, "the global commands have group titles");
+}
+
+/// A menu longer than its box scrolls its rows: the selection stays in
+/// view and the rows out of view take no click.
+#[test]
+fn flow_context_menu_scrolls_at_the_end() {
+    use sendito_ui::app::Hit;
+    let mut h = harness(&servers(), 120, 40);
+    h.key("ctrl+w h down enter");
+    let (x, y) = h.find("list users").must();
+    h.right_click(x + 1, y);
+    let listed = menu_commands(&h);
+    let n = listed.len();
+    assert!(
+        n > 18,
+        "the tree menu at the start screen is longer than a box"
+    );
+    let last = listed[n - 1];
+    let hit = |h: &mut Harness, a: Action| {
+        h.hit_opt(move |hit| matches!(hit, Hit::Menu(Some(x)) if *x == a))
+    };
+    assert!(
+        hit(&mut h, last).is_none(),
+        "the last command is out of view"
+    );
+    assert!(hit(&mut h, Action::TreeOpen).is_some());
+    for _ in 0..n {
+        h.key("down");
+    }
+    let menu = h.app.menu.as_ref().must();
+    assert_eq!(
+        menu.command(menu.sel),
+        Some(last),
+        "down stops at the last command"
+    );
+    assert!(hit(&mut h, last).is_some(), "the window scrolled");
+    assert!(
+        hit(&mut h, Action::TreeOpen).is_none(),
+        "the first row is out of view"
+    );
+}
+
+/// `Ctrl+W Space` opens the menu of the focused pane at the top left of the
+/// pane, the same menu as the right button. Esc closes it.
+#[test]
+fn flow_pane_menu_opens_with_the_keyboard() {
+    use sendito_ui::app::{Focus, MenuRow};
+    use sendito_ui::keymap::Action;
+    let mut h = harness(&servers(), 120, 40);
+    h.draw();
+    h.app.focus = Focus::Sidebar;
+    h.key("ctrl+w space");
+    let menu = h.app.menu.as_ref().must();
+    assert_eq!(menu.title, "Sidebar tree");
+    assert_eq!(menu.command(0), Some(Action::TreeOpen));
+    let tree = h.app.areas.tree;
+    assert_eq!(menu.at, (tree.x, tree.y), "the menu opens at the pane");
+    h.key("esc");
+    assert!(h.app.menu.is_none(), "Esc closes the menu");
+    // The request pane has some: Enter runs the first.
+    h.key("ctrl+w h down enter");
+    h.app.focus = Focus::ReqTabs;
+    let request = h.app.areas.request;
+    h.key("ctrl+w space");
+    let menu = h.app.menu.as_ref().must();
+    assert_eq!(menu.title, "Request");
+    assert_eq!(menu.at, (request.x, request.y));
+    assert!(
+        menu.rows.iter().any(|r| matches!(r, MenuRow::Command(..))),
+        "the menu lists a command"
+    );
+    h.key("esc");
+    assert!(h.app.menu.is_none());
+}
+
+/// Over a dialog, the menu lists the commands of the dialog. The palette and
+/// the other pickers ignore the right button.
+#[test]
+fn flow_context_menu_on_a_dialog() {
+    use sendito_ui::app::Hit;
+    use sendito_ui::app::OverlayHit;
+    use sendito_ui::keymap::Action;
+    use sendito_ui::overlay::Overlay;
+    let mut h = harness(&servers(), 120, 40);
+    h.app.open_env_editor();
+    h.draw();
+    let dialog = h.hit_rect(|hit| matches!(hit, Hit::Overlay(OverlayHit::Dialog)));
+    h.right_click(dialog.x + 2, dialog.y + 2);
+    let menu = h.app.menu.as_ref().must();
+    assert_eq!(menu.title, "Environments");
+    assert_eq!(
+        menu.command(0),
+        Some(Action::DialogConfirm),
+        "save comes first"
+    );
+    assert!(matches!(h.app.overlay, Some(Overlay::Env(_))));
+    // Enter runs "save": the editor stays open and the status line says so.
+    h.key("enter");
+    assert!(h.app.menu.is_none());
+    assert!(matches!(h.app.overlay, Some(Overlay::Env(_))));
+    let (msg, _, _) = h.app.status.as_ref().must();
+    assert!(msg.starts_with("saved "), "{msg}");
+    // The palette ignores the right button.
+    h.app.open_palette("");
+    h.draw();
+    h.right_click(dialog.x + 2, dialog.y + 2);
+    assert!(h.app.menu.is_none(), "the palette has no menu");
+    assert!(matches!(h.app.overlay, Some(Overlay::Palette(_))));
+}
+
+#[test]
+fn flow_tree_marks_and_clear() {
+    use sendito_ui::app::{Focus, SidebarMode};
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    h.app.focus = Focus::Sidebar;
+    h.app.sidebar_mode = SidebarMode::Tree;
+    assert!(h.app.tree.select_rel("health.toml"));
+    h.key("space");
+    assert!(h.app.tree.marked.contains("health.toml"));
+    h.key("space");
+    assert!(h.app.tree.marked.is_empty());
+    h.key("space");
+    h.key("c");
+    assert!(h.app.tree.marked.is_empty());
+    assert!(h.screen().contains("marks cleared"));
+}
+
+/// A marked move checks the request file name: a request with the same name
+/// in the target folder stops the move before any item goes.
+#[test]
+fn flow_move_marked_items_detects_a_request_name_conflict() {
+    use sendito_ui::app::{Focus, SidebarMode};
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    common::write(
+        h.dir.path(),
+        "Orders/list users.toml",
+        "kind = \"http\"\nmethod = \"GET\"\nurl = \"http://127.0.0.1:9/orders\"\n",
+    );
+    h.app.focus = Focus::Sidebar;
+    h.app.sidebar_mode = SidebarMode::Tree;
+    assert!(h.app.tree.select_rel("Users/list users.toml"));
+    h.key("space");
+    assert!(h.app.tree.select_rel("Users/create user.toml"));
+    h.key("space");
+    assert_eq!(h.app.tree.marked.len(), 2);
+    h.key("m");
+    h.type_text("Orders");
+    h.key("enter");
+    let (msg, _, _) = h.app.status.as_ref().must();
+    assert!(msg.starts_with("not moved: target exists"), "{msg}");
+    assert!(h.dir.path().join("Users/list users.toml").is_file());
+    assert!(h.dir.path().join("Users/create user.toml").is_file());
+    assert!(!h.dir.path().join("Orders/create user.toml").exists());
+}
+
+#[test]
+fn flow_watchset_opens_and_starts() {
+    use sendito_ui::overlay::Overlay;
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "health");
+    h.app.run_command("watchset");
+    assert!(matches!(h.app.overlay, Some(Overlay::WatchOptions(_))));
+    h.key("esc");
+    assert!(h.app.overlay.is_none());
+    assert!(h.app.tabs[h.app.active].watch.is_none());
+    h.app.run_command("watchset");
+    h.key("enter");
+    assert!(h.app.overlay.is_none());
+    assert!(h.app.tabs[h.app.active].watch.is_some());
+    h.key("ctrl+w m");
+    assert!(h.app.tabs[h.app.active].watch.is_none());
+}
+
+#[test]
+fn flow_savesnippet_writes_the_selection() {
+    use sendito_ui::overlay::{Overlay, PromptAction};
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "create user");
+    h.key("alt+3");
+    h.key("enter down");
+    h.key("ctrl+a");
+    h.app.run_command("savesnippet check body");
+    assert!(matches!(
+        &h.app.overlay,
+        Some(Overlay::Prompt(p)) if matches!(p.action, PromptAction::SaveSnippet { .. })
+    ));
+    h.key("enter");
+    let path = h.dir.path().join(".sendito/snippets/check body.json");
+    assert!(path.is_file());
+    let text = std::fs::read_to_string(&path).must();
+    assert!(text.contains("\"name\": \"Ana\""), "{text}");
+}
+
+#[test]
+fn flow_problems_lists_an_invalid_json_body() {
+    use sendito_ui::overlay::Overlay;
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "create user");
+    h.key("alt+3");
+    h.key("enter down");
+    h.key("ctrl+a");
+    h.type_text("{\"a\": ");
+    let t = h.app.tab_mut().must();
+    t.diag_due = Some(std::time::Instant::now() - std::time::Duration::from_millis(1));
+    assert!(h.app.tick());
+    let tab = h.app.tab().must();
+    assert!(
+        tab.diagnostics
+            .iter()
+            .any(|d| d.message.contains("invalid JSON")),
+        "{:?}",
+        tab.diagnostics
+    );
+    h.app.run_command("problems");
+    assert!(matches!(h.app.overlay, Some(Overlay::Problems(_))));
+    h.key("esc");
+    assert!(h.app.overlay.is_none());
+}
+
+#[test]
+fn flow_diff_previous_names_both_responses() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "health");
+    h.key("f5");
+    h.wait_idle(10);
+    h.key("f5");
+    h.wait_idle(10);
+    h.app.run_command("diff previous");
+    let t = &h.app.tabs[h.app.active];
+    assert_eq!(t.resp_tab, 4);
+    let sc = h.screen();
+    assert!(
+        sc.contains("previous response") && sc.contains("current response"),
+        "{sc}"
+    );
+}
+
+#[test]
+fn flow_response_select_and_copy() {
+    let s = servers();
+    let mut h = harness(&s, 120, 32);
+    open(&mut h, "list users");
+    h.key("f5");
+    h.wait_idle(10);
+    h.app.focus = sendito_ui::app::Focus::RespBody;
+    // A drag selects text: the footer counts it and the cells take the
+    // selection style.
+    let r = h.hit_rect(|hit| matches!(hit, sendito_ui::app::Hit::RespView));
+    h.drag((r.x + 6, r.y), (r.x + 26, r.y + 2));
+    let sel = h.app.tabs[h.app.active]
+        .response
+        .as_ref()
+        .and_then(|resp| resp.body.selection_text())
+        .must();
+    assert!(!sel.is_empty(), "the drag selected nothing");
+    assert!(h.screen().contains(" selected"), "{}", h.screen());
+    let cell = &h.term.backend().buffer()[(r.x + 6, r.y + 1)];
+    assert!(
+        cell.modifier.contains(ratatui::style::Modifier::BOLD),
+        "the middle selected row has no selection style"
+    );
+    // y copies the selection, not the whole body.
+    h.key("y");
+    assert_eq!(h.app.clipboard.text, sel);
+    // A plain cursor move clears the selection.
+    h.key("down");
+    let t = &h.app.tabs[h.app.active];
+    assert!(
+        t.response
+            .as_ref()
+            .and_then(|resp| resp.body.selection_text())
+            .is_none()
+    );
+    // Shift+Down starts one again, at the end of the cursor line.
+    h.key("shift+down");
+    let t = &h.app.tabs[h.app.active];
+    assert!(
+        t.response
+            .as_ref()
+            .and_then(|resp| resp.body.selection_text())
+            .is_some()
+    );
+    // Esc in the search bar clears the selection and closes the bar.
+    h.key("/");
+    assert_eq!(h.app.focus, sendito_ui::app::Focus::RespQuery);
+    h.key("esc");
+    assert_eq!(h.app.focus, sendito_ui::app::Focus::RespBody);
+    let t = &h.app.tabs[h.app.active];
+    assert!(
+        t.response
+            .as_ref()
+            .and_then(|resp| resp.body.selection_text())
+            .is_none()
+    );
+    // The value window selects too: Esc clears first, closes second.
+    h.key("home v");
+    assert!(matches!(
+        &h.app.overlay,
+        Some(sendito_ui::overlay::Overlay::Report(_))
+    ));
+    let vr = h.hit_rect(|hit| {
+        matches!(
+            hit,
+            sendito_ui::app::Hit::Overlay(sendito_ui::app::OverlayHit::ReportView)
+        )
+    });
+    h.drag((vr.x + 2, vr.y), (vr.x + 12, vr.y + 1));
+    let vsel = match &h.app.overlay {
+        Some(sendito_ui::overlay::Overlay::Report(rep)) => rep.viewer.selection_text().must(),
+        _ => unreachable!(),
+    };
+    assert!(!vsel.is_empty());
+    h.key("y");
+    assert_eq!(h.app.clipboard.text, vsel);
+    h.key("esc");
+    assert!(matches!(
+        &h.app.overlay,
+        Some(sendito_ui::overlay::Overlay::Report(_))
+    ));
+    h.key("esc");
+    assert!(h.app.overlay.is_none());
 }

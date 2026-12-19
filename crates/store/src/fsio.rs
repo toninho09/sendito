@@ -71,6 +71,53 @@ fn sync_dir(_dir: &Path) {
     }
 }
 
+/// Appends one JSON line to a private file, creating it when missing and
+/// trimming the oldest complete lines above `max_bytes`.
+pub(crate) fn append_jsonl(path: &Path, line: &str, max_bytes: u64) -> Result<()> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    with_dir_lock(dir, || {
+        let mut options = OpenOptions::new();
+        options.create(true).append(true).read(true);
+        owner_only(&mut options);
+        let mut f = options.open(path).map_err(|e| StoreError::io(path, e))?;
+        crate::collection::make_private(path);
+        let mut out = String::with_capacity(line.len() + 2);
+        if f.metadata().is_ok_and(|m| m.len() > 0) && !ends_with_newline(path) {
+            out.push('\n');
+        }
+        out.push_str(line);
+        out.push('\n');
+        f.write_all(out.as_bytes())
+            .map_err(|e| StoreError::io(path, e))?;
+        drop(f);
+        if fs::metadata(path).is_ok_and(|m| m.len() > max_bytes) {
+            trim_jsonl(path, max_bytes)?;
+        }
+        Ok(())
+    })
+}
+
+fn ends_with_newline(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = fs::File::open(path) else {
+        return true;
+    };
+    let mut b = [0u8; 1];
+    f.seek(SeekFrom::End(-1)).is_ok() && f.read_exact(&mut b).is_ok() && b[0] == b'\n'
+}
+
+fn trim_jsonl(path: &Path, max_bytes: u64) -> Result<()> {
+    let bytes = fs::read(path).map_err(|e| StoreError::io(path, e))?;
+    let mut start = 0usize;
+    while bytes.len().saturating_sub(start) > max_bytes as usize {
+        match bytes[start..].iter().position(|b| *b == b'\n') {
+            Some(pos) => start += pos + 1,
+            None => break,
+        }
+    }
+    crate::collection::write_private(path, &bytes[start.min(bytes.len())..])
+}
+
 /// Runs `f` while this process holds an exclusive lock on `lock_path`, which
 /// is created when missing. Other Sendito processes that lock the same path
 /// wait. The lock file is separate from the data file, because atomic writes

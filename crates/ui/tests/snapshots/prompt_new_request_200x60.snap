@@ -8,7 +8,7 @@ expression: screen
 │                                                                │
 │  Type       HTTP   gRPC   WebSocket   MCP   SSE   MQTT         │
 │                                                                │
-│  In folder  / (collection root)   /Orders   /Users             │
+│  In folder  / (collection root)   /Demo   /Orders   /Users     │
 │                                                                │
 │                                                                │
 │   Create (Enter)    Cancel (Esc)                               │

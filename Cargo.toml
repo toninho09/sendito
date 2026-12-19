@@ -4,7 +4,7 @@ members = ["crates/*", "."]
 default-members = ["."]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
@@ -54,16 +54,17 @@ base64 = "0.22"
 fastrand = "2"
 serde_json_path = "0.7"
 jaq-all = { version = "0.4", default-features = false, features = ["std-all"] }
+jsonschema = { version = "0.66", default-features = false }
 regex = "1"
 mlua = { version = "0.11", features = ["lua54", "vendored", "serialize"] }
 pulldown-cmark = { version = "0.13", default-features = false }
 time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "multipart", "stream", "json", "socks"] }
 rustls-pki-types = "1"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
 rustls-platform-verifier = "0.7"
 hyper-util = { version = "0.1", features = ["client-legacy", "tokio", "http2"] }
-hyper-rustls = { version = "0.27", default-features = false, features = ["ring", "http2", "tls12"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc-rs", "http2", "tls12"] }
 tower = { version = "0.5", features = ["util"] }
 tower-service = "0.3"
 http = "1"
@@ -75,7 +76,7 @@ prost-types = "0.14"
 prost-reflect = { version = "0.16", features = ["serde"] }
 protox = "0.10"
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12", "logging"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "underline-color"] }
 crossterm = "0.29"

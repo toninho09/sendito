@@ -157,7 +157,7 @@ fn postman_import_has_no_unexplained_losses() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     sendito_store::init::init(dir.path()).unwrap_or_else(|e| panic!("{e}"));
     let coll = sendito_store::Collection::new(dir.path(), vec![]);
-    let rep = sendito_import::write(&r, &coll, None, "").unwrap_or_else(|e| panic!("{e}"));
+    let rep = sendito_import::write(&r, &coll, None, "", None).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(rep.requests, 32);
     // Review artifacts: the imported files and the report.
     let review = root().join("target/corpus/import/postman");
@@ -985,6 +985,96 @@ fn cli_runs_a_folder_and_chains_variables() {
     });
 }
 
+/// A request with an `[origin]` validates its response against the spec,
+/// which is read again on every run: a valid body passes, an invalid one
+/// fails the run and names the pointer.
+#[test]
+fn cli_run_validates_the_response_schema_of_an_origin() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    rt.block_on(async {
+        let echo = sendito_testkit::http_echo::start().await.unwrap();
+        sendito_store::init::init(dir.path()).unwrap();
+        std::fs::create_dir_all(dir.path().join("Api")).unwrap();
+        std::fs::write(
+            dir.path().join(".sendito/environments/local.toml"),
+            format!("[variables]\nbase_url = \"{}\"\n", echo.url()),
+        )
+        .unwrap();
+        let spec = |id_type: &str| {
+            format!(
+                "openapi: 3.0.0\ninfo:\n  title: Demo\n  version: '1'\npaths:\n  /json/50:\n    get:\n      responses:\n        '200':\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  items:\n                    type: array\n                    items:\n                      type: object\n                      properties:\n                        id:\n                          type: {id_type}\n"
+            )
+        };
+        std::fs::write(dir.path().join("spec.yaml"), spec("integer")).unwrap();
+        std::fs::write(
+            dir.path().join("Api/get items.toml"),
+            "kind = \"http\"\nurl = \"{{base_url}}/json/50\"\n\n[origin]\nfile = \"spec.yaml\"\nmethod = \"GET\"\npath = \"/json/50\"\n",
+        )
+        .unwrap();
+
+        let run = |args: &[&str]| {
+            std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+                .current_dir(dir.path())
+                .args(args)
+                .env("SENDITO_KEYCHAIN", "memory")
+                .output()
+                .unwrap()
+        };
+
+        // The echo body has numeric ids: the schema assertion passes (one
+        // assertion, zero failed).
+        let out = run(&[
+            "run",
+            "Api",
+            "--env",
+            "local",
+            "--no-history",
+            "--report",
+            "json",
+        ]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let report: serde_json::Value =
+            serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(report["passed"], 1, "{report}");
+        let entry = &report["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["path"] == "Api/get items.toml")
+            .unwrap();
+        assert_eq!(entry["asserts"], 1, "{report}");
+        assert_eq!(entry["failed_asserts"], 0, "{report}");
+
+        // The spec is read again per run: a stricter type fails with the
+        // pointer of the first offending item, and the run exits 1.
+        std::fs::write(dir.path().join("spec.yaml"), spec("string")).unwrap();
+        let out = run(&[
+            "run",
+            "Api",
+            "--env",
+            "local",
+            "--no-history",
+            "--report",
+            "json",
+        ]);
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("✗ schema"), "{stderr}");
+        assert!(stderr.contains("/items/0/id"), "{stderr}");
+        let report: serde_json::Value =
+            serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(report["failed"], 1, "{report}");
+        let entry = &report["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["path"] == "Api/get items.toml")
+            .unwrap();
+        assert_eq!(entry["failed_asserts"], 1, "{report}");
+    });
+}
+
 /// `[options] retry` sends again after a failed assertion; `--retry` replaces
 /// it; `--repeat` runs the folder again with the shared scope; a single
 /// request writes only the output of the attempt that counts.
@@ -1154,7 +1244,7 @@ fn cli_debug_writes_a_log_file() {
         );
         assert!(text.contains(" path=F/b_down.toml"), "{text}");
         assert!(
-            text.contains(&format!(" ERROR GET {}/c -> error: request script:1: boom", echo.url())),
+            text.contains(&format!(" ERROR GET {}/c -> error: request pre script:1: boom", echo.url())),
             "{text}"
         );
         assert!(
@@ -1294,7 +1384,7 @@ vars.set("seen", response:json().target)
         let out = run(&["run", "stop.toml", "--env", "local", "--no-history"]);
         let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
         assert_eq!(out.status.code(), Some(2), "{stderr}");
-        assert!(stderr.contains("request script:1: no token"), "{stderr}");
+        assert!(stderr.contains("request pre script:1: no token"), "{stderr}");
         assert!(echo.take().is_empty(), "the request must not be sent");
     });
 }
@@ -1532,6 +1622,186 @@ fn cli_imports_bruno_and_insomnia_without_overwriting_environments() {
         let text = std::fs::read_to_string(envs.env_dir().join(format!("{name}.toml"))).unwrap();
         assert!(!text.contains("private-placeholder"));
     }
+}
+
+#[test]
+fn cli_imports_thunder_client_with_environments() {
+    let dir = tempfile::tempdir().unwrap();
+    sendito_store::init::init(dir.path()).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+        .current_dir(dir.path())
+        .arg("import")
+        .arg(root().join("tests/fixtures/thunder-tests"))
+        .env("SENDITO_KEYCHAIN", "memory")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Thunder Client"), "{stdout}");
+    assert!(stdout.contains("was not imported"), "{stdout}");
+    let coll = sendito_store::Collection::new(dir.path(), vec![]);
+    let Request::Http(list) = coll.load("Thunder demo/Users/List users.toml").unwrap() else {
+        panic!("expected http")
+    };
+    assert_eq!(list.common.description, "Lists the users");
+    assert!(!list.headers[1].enabled);
+    let Request::Http(login) = coll.load("Thunder demo/Login.toml").unwrap() else {
+        panic!("expected http")
+    };
+    assert!(matches!(
+        login.auth,
+        sendito_core::model::Auth::Basic { .. }
+    ));
+    let envs = sendito_store::env::Envs::new(
+        dir.path(),
+        "test",
+        std::sync::Arc::new(sendito_store::env::MemoryKeychain::default()),
+    );
+    assert!(envs.list().iter().any(|e| e == "dev"));
+    assert!(envs.list().iter().any(|e| e == "stage"));
+}
+
+#[test]
+fn cli_imports_hoppscotch() {
+    let dir = tempfile::tempdir().unwrap();
+    sendito_store::init::init(dir.path()).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+        .current_dir(dir.path())
+        .arg("import")
+        .arg(root().join("tests/fixtures/hoppscotch/collection.json"))
+        .env("SENDITO_KEYCHAIN", "memory")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Hoppscotch"), "{stdout}");
+    let coll = sendito_store::Collection::new(dir.path(), vec![]);
+    let Request::Http(list) = coll.load("Hopp demo/Users/List users.toml").unwrap() else {
+        panic!("expected http")
+    };
+    assert_eq!(list.url, "{{base_url}}/users");
+    assert_eq!(list.params[0].name, "page");
+    assert!(!list.params[1].enabled);
+    let Request::Http(login) = coll.load("Hopp demo/Login.toml").unwrap() else {
+        panic!("expected http")
+    };
+    assert!(matches!(
+        login.auth,
+        sendito_core::model::Auth::Basic { .. }
+    ));
+    let envs = sendito_store::env::Envs::new(
+        dir.path(),
+        "test",
+        std::sync::Arc::new(sendito_store::env::MemoryKeychain::default()),
+    );
+    assert!(!envs.list().contains(&"hopp-env".to_string()));
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+        .current_dir(dir.path())
+        .arg("import")
+        .arg(root().join("tests/fixtures/hoppscotch/environment.json"))
+        .env("SENDITO_KEYCHAIN", "memory")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Hoppscotch"), "{stdout}");
+    assert!(envs.list().iter().any(|e| e == "hopp-env"));
+}
+
+#[test]
+fn cli_imports_apifox() {
+    let dir = tempfile::tempdir().unwrap();
+    sendito_store::init::init(dir.path()).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+        .current_dir(dir.path())
+        .arg("import")
+        .arg(root().join("tests/fixtures/apifox/api.json"))
+        .env("SENDITO_KEYCHAIN", "memory")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Apifox"), "{stdout}");
+    let coll = sendito_store::Collection::new(dir.path(), vec![]);
+    let Request::Http(users) = coll.load("Apifox demo/Users/list-users.toml").unwrap() else {
+        panic!("expected http")
+    };
+    assert_eq!(users.url, "{{baseUrl}}/users");
+    let Request::Http(settings) = coll
+        .load("Apifox demo/Admin/Settings/get-settings.toml")
+        .unwrap()
+    else {
+        panic!("expected http")
+    };
+    assert_eq!(settings.url, "{{baseUrl}}/settings");
+    let Request::Http(legacy) = coll.load("Apifox demo/legacy-call.toml").unwrap() else {
+        panic!("expected http")
+    };
+    assert_eq!(legacy.url, "{{baseUrl}}/legacy");
+    let envs = sendito_store::env::Envs::new(
+        dir.path(),
+        "test",
+        std::sync::Arc::new(sendito_store::env::MemoryKeychain::default()),
+    );
+    assert!(envs.list().iter().any(|e| e == "dev"));
+    assert!(envs.list().iter().any(|e| e == "stage"));
+}
+
+#[test]
+fn cli_imports_a_yaak_workspace() {
+    let dir = tempfile::tempdir().unwrap();
+    sendito_store::init::init(dir.path()).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+        .current_dir(dir.path())
+        .arg("import")
+        .arg(root().join("tests/fixtures/yaak"))
+        .env("SENDITO_KEYCHAIN", "memory")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Yaak"), "{stdout}");
+    assert!(stdout.contains("not an HTTP request"), "{stdout}");
+    let coll = sendito_store::Collection::new(dir.path(), vec![]);
+    let Request::Http(list) = coll.load("Yaak demo/Users/List users.toml").unwrap() else {
+        panic!("expected http")
+    };
+    assert_eq!(list.params[0].name, "page");
+    assert_eq!(list.url, "${[ base_url ]}/users");
+    let Request::Http(login) = coll.load("Yaak demo/Users/Login.toml").unwrap() else {
+        panic!("expected http")
+    };
+    assert!(matches!(
+        login.auth,
+        sendito_core::model::Auth::Basic { .. }
+    ));
+    let envs = sendito_store::env::Envs::new(
+        dir.path(),
+        "test",
+        std::sync::Arc::new(sendito_store::env::MemoryKeychain::default()),
+    );
+    assert!(envs.list().iter().any(|e| e == "stage"));
 }
 
 #[test]
@@ -1792,7 +2062,7 @@ fn openapi_yaml_file_imports_into_the_collection() {
         "t",
         std::sync::Arc::new(sendito_store::env::MemoryKeychain::default()),
     );
-    let rep = sendito_import::write(&result, &coll, Some(&envs), "").unwrap();
+    let rep = sendito_import::write(&result, &coll, Some(&envs), "", None).unwrap();
     assert_eq!((rep.requests, rep.environments), (1, 2));
     let chain = coll.chain("Shop/orders/getOrder.toml").unwrap();
     assert!(matches!(chain[0].1.auth, sendito_core::Auth::Bearer { .. }));
@@ -2089,4 +2359,310 @@ fn cli_ws_graphql_subscription_runs_to_complete() {
     assert!(out.status.success(), "{stderr}");
     assert!(stderr.contains("PASS  F/a.toml  (close 1000"), "{stderr}");
     assert!(stderr.contains("PASS  F/b.toml  (close 1000"), "{stderr}");
+}
+
+/// `sendito list`, `show` and `help`, plus `--only-failed` with a JSON
+/// report.
+#[test]
+fn cli_inspect_commands_and_only_failed() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    rt.block_on(async {
+        let echo = sendito_testkit::http_echo::start().await.unwrap();
+        sendito_store::init::init(root).unwrap();
+        write(
+            root,
+            ".sendito/environments/prod.toml",
+            "production = true\n[variables]\napi = \"x\"\n",
+        );
+        write(
+            root,
+            "Users/list users.toml",
+            "kind = \"http\"\nurl = \"{{base_url}}/users\"\n",
+        );
+        write(
+            root,
+            "Health/boom.toml",
+            &format!(
+                "kind = \"http\"\nurl = \"{}/status/500\"\n",
+                echo.url()
+            ),
+        );
+        let run = |args: &[&str]| {
+            std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+                .current_dir(root)
+                .args(args)
+                .env("SENDITO_KEYCHAIN", "memory")
+                .output()
+                .unwrap()
+        };
+
+        let out = run(&["list", "--json"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(v["requests"].as_array().unwrap().len(), 2);
+        let prod = v["environments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == "prod")
+            .unwrap();
+        assert_eq!(prod["production"], true);
+        assert_eq!(prod["variable_count"], 1);
+
+        let out = run(&["show", "Users/list users.toml", "--json"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(v["kind"], "http");
+        assert_eq!(v["badge"], "GET");
+        assert!(v["toml"].as_str().unwrap().contains("kind = \"http\""));
+
+        let out = run(&["help"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("Guide:") && text.contains("Watch a request"), "{text}");
+
+        write(
+            root,
+            "report.json",
+            r#"{"requests":[{"path":"Health/boom.toml","outcome":"fail"},{"path":"Users/list users.toml","outcome":"pass"}]}"#,
+        );
+        let out = run(&[
+            "run",
+            ".",
+            "--only-failed",
+            "report.json",
+            "--no-history",
+        ]);
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{stderr}");
+        assert!(stderr.contains("PASS  Health/boom.toml"), "{stderr}");
+        assert!(!stderr.contains("Users/list users.toml"), "{stderr}");
+        let sent: Vec<String> = echo.take().iter().map(|c| c.target()).collect();
+        assert_eq!(sent, ["/status/500"]);
+    });
+}
+
+/// A production environment refuses a mutating HTTP request without
+/// `--allow-production` and audits every send, with no body.
+#[test]
+fn cli_production_guard_and_audit() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    rt.block_on(async {
+        let echo = sendito_testkit::http_echo::start().await.unwrap();
+        sendito_store::init::init(root).unwrap();
+        write(root, ".sendito/environments/prod.toml", "production = true\n");
+        write(
+            root,
+            "mutate.toml",
+            &format!(
+                "kind = \"http\"\nmethod = \"POST\"\nurl = \"{}/users\"\n\n[[headers]]\nname = \"X-Secret\"\nvalue = \"header-body-secret\"\n\n[body]\ntype = \"json\"\ntext = '''{{\"name\":\"body-secret\"}}'''\n",
+                echo.url()
+            ),
+        );
+        let run = |args: &[&str]| {
+            std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+                .current_dir(root)
+                .args(args)
+                .env("SENDITO_KEYCHAIN", "memory")
+                .output()
+                .unwrap()
+        };
+
+        let out = run(&["run", "mutate", "--env", "prod", "--no-history"]);
+        assert_eq!(out.status.code(), Some(3));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("--allow-production"), "{stderr}");
+        assert!(echo.take().is_empty(), "nothing is sent without the flag");
+
+        let out = run(&[
+            "run",
+            "mutate",
+            "--env",
+            "prod",
+            "--allow-production",
+            "--no-history",
+        ]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(echo.take().len(), 1);
+        let audit = std::fs::read_to_string(root.join(".sendito/audit.jsonl")).unwrap();
+        let lines: Vec<&str> = audit.lines().collect();
+        assert_eq!(lines.len(), 1, "{audit}");
+        let v: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+        assert_eq!(v["source"], "run");
+        assert_eq!(v["env"], "prod");
+        assert_eq!(v["badge"], "POST");
+        assert_eq!(v["status"], 200);
+        assert!(!audit.contains("body-secret"), "{audit}");
+        assert!(!audit.contains("header-body-secret"), "{audit}");
+    });
+}
+
+/// A Lua pre script cannot turn a GET into a production mutation without
+/// `--allow-production`.
+#[test]
+fn cli_production_script_mutation_is_refused() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    rt.block_on(async {
+        let echo = sendito_testkit::http_echo::start().await.unwrap();
+        sendito_store::init::init(root).unwrap();
+        write(root, ".sendito/environments/prod.toml", "production = true\n");
+        write(
+            root,
+            "scripted.toml",
+            &format!(
+                "kind = \"http\"\nmethod = \"GET\"\nurl = \"{}/x\"\n\n[scripts.lua]\npre = 'request.method = \"POST\"'\n",
+                echo.url()
+            ),
+        );
+        let run = |args: &[&str]| {
+            std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+                .current_dir(root)
+                .args(args)
+                .env("SENDITO_KEYCHAIN", "memory")
+                .output()
+                .unwrap()
+        };
+
+        let out = run(&["run", "scripted", "--env", "prod", "--no-history"]);
+        assert!(!out.status.success());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("mutates a production environment"), "{stderr}");
+        assert!(echo.take().is_empty(), "the scripted mutation is not sent");
+
+        let out = run(&[
+            "run",
+            "scripted",
+            "--env",
+            "prod",
+            "--allow-production",
+            "--no-history",
+        ]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let sent = echo.take();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].method(), "POST");
+    });
+}
+
+/// `sendito watch` repeats an HTTP request, prints one line per send and
+/// exits 0 on the first match with `--exit-on-match`.
+#[test]
+fn cli_watch_exits_on_match() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    rt.block_on(async {
+        let echo = sendito_testkit::http_echo::start().await.unwrap();
+        sendito_store::init::init(root).unwrap();
+        write(
+            root,
+            "watch.toml",
+            &format!("kind = \"http\"\nurl = \"{}/status/200\"\n", echo.url()),
+        );
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+            .current_dir(root)
+            .args([
+                "watch",
+                "watch",
+                "--interval",
+                "1",
+                "--when",
+                "status eq 200",
+                "--exit-on-match",
+            ])
+            .env("SENDITO_KEYCHAIN", "memory")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains("\t200\t") && stdout.contains("match"),
+            "{stdout}"
+        );
+        assert_eq!(echo.take().len(), 1);
+    });
+}
+
+/// `--changed` runs only requests changed since HEAD (including untracked
+/// files) and its optional REF uses `=`.
+#[test]
+fn cli_changed_runs_only_changed_requests() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    rt.block_on(async {
+        let echo = sendito_testkit::http_echo::start().await.unwrap();
+        sendito_store::init::init(root).unwrap();
+        write(
+            root,
+            "F/a.toml",
+            &format!("kind = \"http\"\nurl = \"{}/a\"\n", echo.url()),
+        );
+        write(
+            root,
+            "F/b.toml",
+            &format!("kind = \"http\"\nurl = \"{}/b\"\n", echo.url()),
+        );
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .current_dir(root)
+                .args(["-c", "user.name=Test", "-c", "user.email=t@example.com"])
+                .args(args)
+                .output()
+        };
+        let Ok(init) = git(&["init"]) else {
+            return;
+        };
+        if !init.status.success() {
+            return;
+        }
+        assert!(git(&["add", "-A"]).unwrap().status.success());
+        assert!(git(&["commit", "-m", "init"]).unwrap().status.success());
+        // b.toml changes; a.toml stays as committed.
+        write(
+            root,
+            "F/b.toml",
+            &format!("kind = \"http\"\nurl = \"{}/b2\"\n", echo.url()),
+        );
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+            .current_dir(root)
+            .args(["run", ".", "--changed", "--no-history"])
+            .env("SENDITO_KEYCHAIN", "memory")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{stderr}");
+        assert!(stderr.contains("PASS  F/b.toml"), "{stderr}");
+        assert!(!stderr.contains("F/a.toml"), "{stderr}");
+        let sent: Vec<String> = echo.take().iter().map(|c| c.target()).collect();
+        assert_eq!(sent, ["/b2"]);
+        // An untracked file is changed too.
+        write(
+            root,
+            "F/c.toml",
+            &format!("kind = \"http\"\nurl = \"{}/c\"\n", echo.url()),
+        );
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+            .current_dir(root)
+            .args(["run", ".", "--changed=HEAD", "--no-history"])
+            .env("SENDITO_KEYCHAIN", "memory")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{stderr}");
+        let sent: Vec<String> = echo.take().iter().map(|c| c.target()).collect();
+        assert!(!sent.contains(&"/a".to_string()));
+        assert!(sent.contains(&"/b2".to_string()));
+        assert!(sent.contains(&"/c".to_string()));
+    });
 }

@@ -1064,6 +1064,7 @@ impl App {
                     servers.insert(name, server);
                 }
                 config::set_mcp_servers(&ed.path, &servers).map_err(|e| (None, e.to_string()))?;
+                self.refresh_stamps();
                 self.reload_mcp_servers();
             }
             RecordKind::OAuth => {
@@ -1075,6 +1076,7 @@ impl App {
                     ids.insert(name, id);
                 }
                 config::set_table(&ed.path, &["oauth"], &ids).map_err(|e| (None, e.to_string()))?;
+                self.refresh_stamps();
                 self.project.config.oauth = self.merged_config().oauth;
             }
         }
@@ -1093,13 +1095,12 @@ impl App {
             if e.dirty {
                 let ed = std::mem::replace(e, RecordEditor::placeholder());
                 self.parked_records = Some(ed);
-                self.overlay = Some(Overlay::Confirm(Confirm {
-                    title: "Unsaved changes".into(),
-                    message: "Save the changes to the config file?".into(),
-                    buttons: vec!["Save".into(), "Discard".into(), "Cancel".into()],
-                    sel: 0,
-                    action: ConfirmAction::RecordsClose,
-                }));
+                self.overlay = Some(Overlay::Confirm(Confirm::new(
+                    "Unsaved changes",
+                    "Save the changes to the config file?",
+                    vec!["Save".into(), "Discard".into(), "Cancel".into()],
+                    ConfirmAction::RecordsClose,
+                )));
             }
             return false;
         }

@@ -161,6 +161,7 @@ impl KeymapEditor {
             Ctx::Table,
             Ctx::Response,
             Ctx::Query,
+            Ctx::Palette,
             Ctx::Dialog,
         ] {
             let actions: Vec<Action> = Action::ALL
@@ -343,6 +344,7 @@ impl App {
             ed.error = Some(e.to_string());
             return false;
         }
+        self.refresh_stamps();
         self.project.config.keymap = self.merged_config().keymap;
         let (keymap, warnings) = Keymap::defaults().with_overrides(&self.project.config.keymap);
         self.keymap = keymap;
@@ -376,13 +378,12 @@ impl App {
                     let ed =
                         std::mem::replace(e, KeymapEditor::new(PathBuf::new(), &BTreeMap::new()));
                     self.parked_keymap = Some(ed);
-                    self.overlay = Some(Overlay::Confirm(Confirm {
-                        title: "Unsaved changes".into(),
-                        message: "Save the changes to the config file?".into(),
-                        buttons: vec!["Save".into(), "Discard".into(), "Cancel".into()],
-                        sel: 0,
-                        action: ConfirmAction::KeymapClose,
-                    }));
+                    self.overlay = Some(Overlay::Confirm(Confirm::new(
+                        "Unsaved changes",
+                        "Save the changes to the config file?",
+                        vec!["Save".into(), "Discard".into(), "Cancel".into()],
+                        ConfirmAction::KeymapClose,
+                    )));
                 }
                 return false;
             }

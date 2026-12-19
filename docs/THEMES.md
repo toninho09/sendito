@@ -12,6 +12,7 @@ the bars and the selection.
 | `ember` | dark and warm: charcoal with amber and coral |
 | `linen` | light and warm: paper with ink blue and teal |
 | `contrast` | black and white with yellow focus, heavy borders on the focused pane |
+| `contrast-light` | white background, black text, dark accents, heavy borders on the focused pane |
 | `ansi` | your terminal's own 16 colors |
 
 These themes follow the palette of a popular editor theme. A color that is
@@ -62,6 +63,18 @@ kind after it (`dark`, `light`, `solid selection`, `yours`); type a kind to
 filter by it. A swatch of the theme's colors on its own background ends
 each row. `NO_COLOR=1` turns colors off
 whatever the theme. Terminals without 24-bit color get the nearest of 256 colors.
+
+## Create a theme in Sendito
+
+Open `:theme new [base]` or choose **New theme: copy of …** in the theme picker.
+Without a base name, Sendito copies the active theme. Use `Tab` to switch
+between the name and color fields. Use the arrow keys to select a color.
+Enter a color using the same syntax as the theme files below.
+
+The screen shows valid changes as you type. The editor shows contrast warnings
+above its buttons. Use the dialog save key to choose the project or global
+path. Sendito does not replace an existing theme file. `Esc` closes the editor
+and restores the active theme.
 
 ## A theme for each environment
 

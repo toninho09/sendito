@@ -18,7 +18,9 @@ my-api/
 │   ├── cookies.lock              # cookie jar lock (gitignored)
 │   ├── session.toml              # open tabs, drafts, layout (gitignored)
 │   ├── history.jsonl             # sent requests, masked    (gitignored)
-│   └── history/                  # HTTP responses of history entries, masked (gitignored)
+│   ├── history/                  # HTTP responses of history entries, masked (gitignored)
+│   ├── profiles.jsonl            # execution profiles       (gitignored)
+│   └── audit.jsonl               # production audit log     (gitignored)
 ├── folder.toml                   # optional: settings every request inherits
 ├── Users/
 │   ├── folder.toml               # optional: settings the requests of Users inherit
@@ -333,7 +335,31 @@ request:set_header("X-Trace", vars.get("trace"))
 post = '''
 test("status is 200", response.status == 200)
 '''
+
+[origin]                        # optional: written by `sendito import` for an
+file = "spec.yaml"              # OpenAPI/Swagger import; see "Import origin"
+method = "GET"
+path = "/orders/{id}"
+operation = "getOrder"          # only when the spec has an operationId
 ```
+
+### Import origin
+
+An HTTP request imported from an OpenAPI or Swagger spec carries an
+`[origin]` table. `file` is the spec path relative to the collection root
+(outside the root: an absolute path). `method` and `path` are the operation's
+HTTP method and the path as the spec writes it (`{id}`, not `{{id}}`).
+`operation` is the spec's `operationId`, and is absent when the operation has
+none. The origin is metadata: it never reaches the wire.
+
+Importing the same file again matches each stored request of that file by
+`operation` when both have one, else by `method` and `path`; a request of
+another spec file is not touched. The import refreshes the fields it
+generates — the path of the URL, params, headers, body — and keeps every
+field the user changed outside them, such as the description. A URL that no
+longer has `{{baseUrl}}` is the user's and stays as written. A stored request
+the spec no longer has stays on disk; the import report lists it under "Needs
+action".
 
 ### Script sources
 
@@ -1111,11 +1137,23 @@ whose name has `token`, `secret`, `key` or `session` are saved as `••••�
 `:examples` lists them and shows one in the response pane, and
 `:examples delete <name>` deletes one. Examples are never sent.
 
+## Snippets
+
+Save one UTF-8 snippet per `<name>.<language>` file. Sendito reads `snippets/`
+next to the global config and `.sendito/snippets/` in the project. The project
+copy wins if the name and language match. The extension labels the snippet;
+it does not limit where you can insert it.
+
+Use `$1` or `${1}` for an empty field and `${1:default}` for a field with text.
+The editor visits positive field numbers in order. Use `$0` for the final
+cursor position. Other dollar signs stay in the text.
+
 ## Environment files
 
 `.sendito/environments/<name>.toml` and `.sendito/collection.toml`:
 
 ```toml
+production = true                                     # optional: confirmation for HTTP mutations and audit log
 dotenv = ".env.dev"                                   # optional: the .env file of dotenv variables
 theme = "crimson"                                     # optional: the color theme while this environment is active
 
@@ -1138,6 +1176,19 @@ Each variable has exactly one source; sources can be mixed in one environment.
 | `keychain` | OS keychain, service `sendito`, account = `key` or `<collection name>/<env>/<variable>` | Linux: Secret Service (GNOME Keyring, KWallet); macOS: Keychain |
 | `file` | the file's contents, one trailing newline removed | path relative to the collection root, `~/` expanded |
 | `dotenv` | the environment's `.env` file, key = `key` or the variable name | read only: Sendito never writes the file |
+
+The top-level `production = true` marks an environment as production. HTTP
+requests with `POST`, `PUT`, `PATCH` or `DELETE` ask for confirmation in the UI
+and need `--allow-production` in `sendito run`, `sendito watch` and
+`sendito serve`. Every send on that environment is appended to
+`.sendito/audit.jsonl` (owner-only, at most 4 MiB, oldest lines dropped) with
+the timestamp, environment, source, name, path, badge, masked target, status,
+duration, size and error. The log never holds bodies, headers or secret values.
+A method that still contains a `{{placeholder}}` counts as mutating.
+An environment file that cannot be read counts as production. A pre-request
+script that changes the method to a mutating one is refused unless the send
+was confirmed or has `--allow-production`.
+`collection.toml` cannot have `production`.
 
 The top-level `dotenv` key sets the path of the `.env` file for the `dotenv`
 variables of that file (the ".env file" line of the environment editor).
@@ -1206,7 +1257,11 @@ sidebar = "left"         # left | right
 sticky_folders = true    # pin the folders of the top tree row while scrolling
 mouse = true
 confirm_quit = true
+confirm_destination = true  # the first send to a destination that is not in
+                         # the trust list ([trust]) asks first
+reopen_tabs = true       # restore the open tabs of the last session at start
 watch_interval_s = 5     # :watch re-sends the active request this often
+bell_after_s = 10        # the bell rings when a request runs this long; 0 = off
 stream_messages_kept = 10000  # messages a gRPC/WebSocket stream keeps; oldest go first
 hints = "full"           # footer key hints: full | short | off
 hide_plain_secrets = false  # show •••••• for a credential typed as plain text
@@ -1279,6 +1334,9 @@ token = "{{token}}"
 enabled = true
 max_entries = 10000
 max_body_kb = 1024       # HTTP response body kept per entry; 0 keeps no response
+
+[trust]                  # destinations the first send does not ask about:
+hosts = []               # scheme://host:port, or stdio:command args for MCP
 
 [keymap.all]             # see KEYMAP.md
 send = ["f9", "ctrl+w e"]
@@ -1354,6 +1412,14 @@ can hold a token typed into it.
   config scope of the settings (`config_scope`: `global`, the default, or
   `project`). Restored on start. Favorites and the scope belong to one user:
   the file is gitignored.
+* `profiles.jsonl` — one JSON object per normal send whose response has a
+  status: `{"ts","fp","env","status","duration_ms","size"}`. `fp` is a hash of
+  the request kind, environment, method and target template (no variable
+  values or body). At most 2 MiB; the oldest complete lines are dropped. Watch
+  repeats are not recorded. The TUI compares the new time with the last run
+  and shows the median and a sparkline in Timing.
+* `audit.jsonl` — the production audit log described under
+  [Environment files](#environment-files).
 * `history.jsonl` — one JSON object per sent request:
 
   ```json

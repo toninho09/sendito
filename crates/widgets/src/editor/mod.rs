@@ -12,8 +12,11 @@ use crate::theme::Theme;
 
 mod conventional;
 mod render;
+mod search;
+mod snippet;
 mod vim;
 pub use render::*;
+pub use search::SearchBar;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VimMode {
@@ -118,6 +121,12 @@ pub struct TextEditor {
     pub gutter: bool,
     /// Width of the gutter in the last frame (clicks are shifted by it).
     last_gutter: u16,
+    /// The search and replace bar, open in a multi-line editor (`Ctrl+F`).
+    pub search: Option<Box<SearchBar>>,
+    snippet: Option<Box<snippet::SnippetFields>>,
+    /// The piece of text an outside check rejects, as byte offsets in row 0
+    /// (the jq bar underline). Any edit clears it.
+    pub error_span: Option<(usize, usize)>,
 }
 
 fn char_to_byte(s: &str, col: usize) -> usize {
@@ -168,6 +177,9 @@ impl TextEditor {
             last_size: (0, 0),
             gutter: false,
             last_gutter: 0,
+            search: None,
+            snippet: None,
+            error_span: None,
         };
         e.set_text(text);
         e
@@ -217,6 +229,8 @@ impl TextEditor {
 
     /// Replaces the content, keeping the cursor in range. Clears history.
     pub fn set_text(&mut self, text: &str) {
+        self.snippet = None;
+        self.error_span = None;
         let t = if self.single_line {
             text.replace(['\r', '\n'], "")
         } else {
@@ -270,6 +284,7 @@ impl TextEditor {
     }
 
     fn snapshot(&mut self) {
+        self.error_span = None;
         self.undo.push(Snapshot {
             lines: self.lines.clone(),
             cursor: self.cursor,
@@ -295,6 +310,8 @@ impl TextEditor {
     }
 
     pub fn undo(&mut self) -> bool {
+        self.snippet = None;
+        self.error_span = None;
         if let Some(s) = self.undo.pop() {
             self.redo.push(Snapshot {
                 lines: std::mem::take(&mut self.lines),
@@ -312,6 +329,8 @@ impl TextEditor {
     }
 
     pub fn redo(&mut self) -> bool {
+        self.snippet = None;
+        self.error_span = None;
         if let Some(s) = self.redo.pop() {
             self.undo.push(Snapshot {
                 lines: std::mem::take(&mut self.lines),
@@ -326,6 +345,68 @@ impl TextEditor {
         } else {
             false
         }
+    }
+
+    /// Comments or uncomments the selected lines (or the current line) with
+    /// `prefix`. One undo step. Returns whether the text changed.
+    pub fn toggle_comment(&mut self, prefix: &str) -> bool {
+        if self.read_only || prefix.is_empty() {
+            return false;
+        }
+        let (start_row, end_row) = match self.selection() {
+            Some((s, e)) => {
+                let end = if e.col == 0 && e.row > s.row {
+                    e.row - 1
+                } else {
+                    e.row
+                };
+                (s.row, end)
+            }
+            None => (self.cursor.row, self.cursor.row),
+        };
+        let start_row = start_row.min(self.lines.len().saturating_sub(1));
+        let end_row = end_row.min(self.lines.len().saturating_sub(1));
+        let non_empty: Vec<usize> = (start_row..=end_row)
+            .filter(|i| !self.lines[*i].trim().is_empty())
+            .collect();
+        if non_empty.is_empty() {
+            return false;
+        }
+        let all_commented = non_empty.iter().all(|i| {
+            self.lines[*i]
+                .trim_start()
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+        });
+        let min_indent = non_empty
+            .iter()
+            .map(|i| self.lines[*i].len() - self.lines[*i].trim_start().len())
+            .min()
+            .unwrap_or(0);
+        self.snapshot();
+        self.snippet = None;
+        for i in non_empty {
+            if all_commented {
+                let line = &self.lines[i];
+                if let Some(pos) = line.find(prefix)
+                    && line[..pos].chars().all(|c| c == ' ' || c == '\t')
+                {
+                    let mut rest = &line[pos + prefix.len()..];
+                    if rest.starts_with(' ') {
+                        rest = &rest[1..];
+                    }
+                    self.lines[i] = format!("{}{}", &line[..pos], rest);
+                }
+            } else {
+                self.lines[i].insert_str(min_indent, &format!("{prefix} "));
+            }
+        }
+        self.anchor = None;
+        self.cursor.col = self.cursor.col.min(char_len(
+            &self.lines[self.cursor.row.min(self.lines.len() - 1)],
+        ));
+        self.clamp();
+        true
     }
 
     /// Ordered selection bounds, if any non-empty selection exists.
@@ -413,9 +494,13 @@ impl TextEditor {
             return;
         }
         let text = self.normalize(text);
+        let fields = self.snippet.take().map(|f| (f, self.text()));
         self.snapshot();
         self.delete_selection();
         self.put_at_cursor(&text);
+        if let Some((fields, before)) = fields {
+            self.update_snippet(*fields, &before);
+        }
     }
 
     /// Folds newlines to spaces in single-line editors (and CRLF to LF otherwise).
@@ -469,6 +554,7 @@ impl TextEditor {
         };
         let text = self.normalize(text);
         self.snapshot();
+        self.snippet = None;
         self.delete_range(start, end);
         self.put_at_cursor(&text);
     }
@@ -762,16 +848,63 @@ impl TextEditor {
 
     /// Handles a key. `vim` selects modal editing.
     pub fn handle_key(&mut self, key: &KeyEvent, vim: bool, cb: &mut Clipboard) -> Outcome {
-        if vim && self.vim != VimMode::Insert {
-            return self.handle_vim(key, cb);
+        if self.search.is_some() {
+            return self.handle_search_key(key, cb);
         }
-        self.handle_conventional(key, vim, cb)
+        let plain = !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT);
+        let find = key.code == KeyCode::Char('f')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT);
+        let slash = vim
+            && self.vim == VimMode::Normal
+            && plain
+            && key.code == KeyCode::Char('/')
+            && self.pending.is_empty();
+        if !self.single_line && (find || slash) {
+            self.snippet = None;
+            self.open_search();
+            return Outcome::Handled;
+        }
+        if self.snippet_key(key) {
+            return Outcome::Handled;
+        }
+        let fields = self.snippet.take().map(|f| (f, self.text()));
+        let outcome = if vim && self.vim != VimMode::Insert {
+            self.handle_vim(key, cb)
+        } else {
+            self.handle_conventional(key, vim, cb)
+        };
+        if let Some((fields, before)) = fields {
+            let undo = key.modifiers.contains(KeyModifiers::CONTROL)
+                && matches!(key.code, KeyCode::Char('z' | 'y'));
+            if !undo {
+                self.update_snippet(*fields, &before);
+            }
+        }
+        outcome
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edit_clears_the_error_span() {
+        let mut e = TextEditor::single(".a[");
+        e.error_span = Some((2, 3));
+        let mut cb = Clipboard::default();
+        e.handle_key(&kc('x'), false, &mut cb);
+        assert_eq!(e.error_span, None);
+        e.error_span = Some((0, 1));
+        assert!(e.undo());
+        assert_eq!(e.error_span, None);
+        e.error_span = Some((0, 1));
+        e.set_text("ok");
+        assert_eq!(e.error_span, None);
+    }
 
     #[test]
     fn undo_steps_of_a_large_text_stay_under_the_byte_cap() {

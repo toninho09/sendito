@@ -60,8 +60,18 @@ impl TextEditor {
             0
         };
         self.last_gutter = gw;
-        let full = area;
-        let area = Rect::new(area.x + gw, area.y, area.width - gw, area.height);
+        // The search bar takes the bottom rows.
+        let bar_h = self.search.as_ref().map_or(0, |bar| {
+            (1 + u16::from(bar.with_replace)).min(area.height - 1)
+        });
+        let full = Rect::new(
+            area.x,
+            area.y,
+            area.width,
+            area.height.saturating_sub(bar_h),
+        );
+        let bar = Rect::new(area.x, full.y + full.height, area.width, bar_h);
+        let area = Rect::new(full.x + gw, full.y, full.width - gw, full.height);
         self.last_size = (area.width, area.height);
         let h = area.height as usize;
         let w = area.width as usize;
@@ -92,6 +102,7 @@ impl TextEditor {
             );
         }
         let sel = self.selection();
+        let fields = self.snippet_positions();
         let sel_style = theme.selected();
         // The current line stands out while the editor has focus.
         let line_bg = (focused && gw > 0 && !theme.mono).then_some(theme.surface_alt);
@@ -125,7 +136,23 @@ impl TextEditor {
                 continue;
             }
             let line = &self.lines[row];
-            let styles = self.line_styles(line, theme, is_defined);
+            let mut styles = self.line_styles(line, theme, is_defined);
+            // The check error underlines its piece of the text (row 0 only:
+            // the jq bar). The span is byte offsets → char positions.
+            if row == 0
+                && let Some((bs, be)) = self.error_span
+            {
+                let (bs, be) = (bs.min(line.len()), be.min(line.len()).max(bs));
+                let s = line[..bs].chars().count();
+                let e = s + line[bs..be].chars().count();
+                let bad = theme
+                    .fg(theme.var_missing)
+                    .add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
+                for st in styles.iter_mut().take(e).skip(s) {
+                    *st = bad;
+                }
+            }
+            let found = self.search_matches_in(row);
             let mut x = 0usize;
             for (ci, ch) in line.chars().enumerate() {
                 let cw = cell_width(ch);
@@ -138,11 +165,18 @@ impl TextEditor {
                     break;
                 }
                 let mut st = styles.get(ci).copied().unwrap_or(base);
-                if let Some((s, e)) = sel {
-                    let p = Pos { row, col: ci };
-                    if p >= s && p < e {
-                        st = st.patch(sel_style);
-                    }
+                if found.iter().any(|(s, e)| ci >= *s && ci < *e) {
+                    st = st.patch(Style::default().bg(theme.search_bg));
+                }
+                let p = Pos { row, col: ci };
+                if fields.iter().any(|(s, e)| p >= *s && p < *e) {
+                    st = st.patch(theme.field());
+                }
+                if let Some((s, e)) = sel
+                    && p >= s
+                    && p < e
+                {
+                    st = st.patch(sel_style);
                 }
                 // Control characters never reach the terminal: an ESC in a
                 // field could start an escape sequence there.
@@ -176,12 +210,96 @@ impl TextEditor {
                 }
             }
         }
+        if bar.height > 0 {
+            let bar_cursor = self.draw_search(bar, buf, theme);
+            if focused {
+                return Some(bar_cursor);
+            }
+            return None;
+        }
         if !focused {
             return None;
         }
         let cx = area.x + (ccol - self.scroll_col) as u16;
         let cy = area.y + (self.cursor.row - self.scroll_row) as u16;
         Some((cx, cy))
+    }
+
+    /// Draws the search bar in `area` and returns the cursor cell: the end
+    /// of the field that takes the typing.
+    fn draw_search(&self, area: Rect, buf: &mut Buffer, theme: &Theme) -> (u16, u16) {
+        let Some(bar) = &self.search else {
+            return (area.x, area.y);
+        };
+        for y in area.y..area.y + area.height {
+            for x in area.x..area.x + area.width {
+                if let Some(c) = buf.cell_mut((x, y)) {
+                    c.set_style(Style::default().bg(theme.surface_alt));
+                }
+            }
+        }
+        let on = theme.fg(theme.fg);
+        let off = theme.dim();
+        let matches = match bar.count {
+            0 if bar.query.is_empty() => String::new(),
+            0 => "no match".to_string(),
+            1 => "1 match".to_string(),
+            n => format!("{n} matches"),
+        };
+        // Row 1: the query, the match count, then the keys and their state.
+        let on_query = !bar.on_replace;
+        let mut x = Self::bar_text(buf, area, 0, " find: ", if on_query { on } else { off }, 0);
+        x = Self::bar_text(buf, area, 0, &bar.query, theme.fg(theme.fg), x);
+        let query_end = x;
+        x = Self::bar_text(buf, area, 0, &format!("  {matches}"), off, x);
+        let case_style = if bar.case { on } else { off };
+        x = Self::bar_text(buf, area, 0, "  Alt+C case", case_style, x);
+        x = Self::bar_text(buf, area, 0, "  Enter next", off, x);
+        if !bar.with_replace {
+            Self::bar_text(buf, area, 0, "  Ctrl+R replace", off, x);
+        }
+        let caret_x = |x: usize| area.x + x.min(usize::from(area.width - 1)) as u16;
+        let mut cursor = (caret_x(query_end), area.y);
+        // Row 2: the replacement and its keys.
+        if bar.with_replace && area.height > 1 {
+            let x0 = Self::bar_text(
+                buf,
+                area,
+                1,
+                " with: ",
+                if bar.on_replace { on } else { off },
+                0,
+            );
+            let x1 = Self::bar_text(buf, area, 1, &bar.replace, theme.fg(theme.fg), x0);
+            Self::bar_text(buf, area, 1, "  Alt+R this  Alt+A all  Tab query", off, x1);
+            if bar.on_replace {
+                cursor = (caret_x(x1), area.y + 1);
+            }
+        }
+        cursor
+    }
+
+    /// Writes `text` at `row` of the bar from column `x` (relative to the
+    /// area), cut at the right edge. Returns the column after the text.
+    fn bar_text(
+        buf: &mut Buffer,
+        area: Rect,
+        row: u16,
+        text: &str,
+        style: Style,
+        x: usize,
+    ) -> usize {
+        let w = area.width as usize;
+        if x >= w {
+            return w;
+        }
+        let shown: String = text
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(w - x)
+            .collect();
+        let (end, _) = buf.set_stringn(area.x + x as u16, area.y + row, &shown, w - x, style);
+        usize::from(end - area.x)
     }
 
     pub(super) fn line_styles(
@@ -238,8 +356,6 @@ impl TextEditor {
     }
 }
 
-/// Character spans for a URL: scheme and host dimmed, query keys and values
-/// in the JSON key and string colors (`{{variables}}` are colored on top).
 pub fn url_line_spans(line: &str, theme: &Theme) -> Vec<(usize, usize, Style)> {
     let chars: Vec<char> = line.chars().collect();
     let mut out = Vec::new();

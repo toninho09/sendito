@@ -1,0 +1,25 @@
+---
+source: crates/ui/tests/snapshots.rs
+expression: screen
+---
+╭─ Request ───────────────────────╮
+│                                 │
+│        ^⏎  send                 │
+│      ^W m  watch                │
+│      ^W D  compare response     │
+│      ^W F  favorite             │
+│      ^W u  copy as curl         │
+│      ^W f  format body          │
+│      ^W /  comment              │
+│      ^W O  edit in $EDITOR      │
+│      ^W K  move to secret       │
+│      ^W *  show secrets         │
+│ Tabs                            │
+│        ^N  new HTTP             │
+│      ^W g  new gRPC             │
+│      ^W y  new WebSocket        │
+│      ^W E  new SSE              │
+│      ^W M  new MQTT             │
+│      ^W a  new MCP              │
+│      ^W c  close                │
+ ↑↓ choose   14 more   Esc close ─╯

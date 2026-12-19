@@ -19,7 +19,7 @@ expression: screen
 │                                                                                        │
 │                                                                                        │
 ╰─ echo unary ───────────────────────────────────── ✗ JSON: line 2, col 3 · Ln 2, Col 4 ─╯
-╭─ Body  Metadata  Timing  Log ──────────────────────────────────────────────────────────╮
+╭─ Body  Metadata  Timing  Log  Diff ────────────────────────────────────────────────────╮
 │                                                                                        │
 │                                                                                        │
 │                                                                                        │

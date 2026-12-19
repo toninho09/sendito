@@ -34,6 +34,14 @@ pub struct Summary {
     pub error: Option<String>,
 }
 
+/// Profile data captured when a send starts, used when its response arrives.
+#[derive(Debug, Clone)]
+pub struct PendingProfile {
+    pub fp: String,
+    pub env: Option<String>,
+    pub before: sendito_store::profile::ProfileSummary,
+}
+
 /// An in-flight request.
 pub struct Running {
     pub task: tokio::task::JoinHandle<()>,
@@ -41,6 +49,22 @@ pub struct Running {
     pub started: std::time::Instant,
     /// The call/session accepts more input (client/bidi streaming, open WS).
     pub streaming_input: bool,
+    /// The bell rang for this request (`[ui] bell_after_s`): it rings once.
+    pub bell_rang: bool,
+    /// Execution profile data of this send, when it is a normal send.
+    pub profile: Option<PendingProfile>,
+}
+
+/// The conditions of a TUI watch.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WatchOptions {
+    pub stop_on_error: bool,
+    pub stop_on_status_change: bool,
+    pub stop_on_body_change: bool,
+    /// Assertion grammar (`status eq 200`, `jsonpath $.x eq y`, `changed`).
+    pub when: String,
+    /// jq expression that must return true or false.
+    pub when_jq: String,
 }
 
 /// Watch (repeat) state of a tab: the request is sent again on this interval
@@ -56,6 +80,9 @@ pub struct Watch {
     /// The `$prompt` / `$select` answers of the first send, by label: every
     /// repeat uses them.
     pub answers: std::collections::BTreeMap<String, sendito_core::vars::VarValue>,
+    /// The user confirmed this watch of a mutating production request.
+    pub production_confirmed: bool,
+    pub options: WatchOptions,
 }
 
 /// How many watch samples are kept for the sparkline.
@@ -68,7 +95,15 @@ impl Watch {
             next: std::time::Instant::now() + interval,
             samples: Vec::new(),
             answers: Default::default(),
+            production_confirmed: false,
+            options: WatchOptions::default(),
         }
+    }
+
+    pub fn with_options(interval: std::time::Duration, options: WatchOptions) -> Self {
+        let mut w = Self::new(interval);
+        w.options = options;
+        w
     }
 
     pub fn record(&mut self, ok: bool, ms: f64) {
@@ -84,6 +119,9 @@ pub struct Tab {
     pub id: u64,
     pub path: Option<String>,
     pub name: String,
+    /// The file of this tab changed on disk since it was loaded, or is gone:
+    /// said once, until the tab is saved or loaded again.
+    pub external: bool,
     /// The request as last saved; `None` for a tab that was never saved.
     saved: Option<Request>,
     /// `saved` differs from `model`: kept up to date by `refresh_model` and
@@ -94,6 +132,11 @@ pub struct Tab {
     pub resp_tab: usize,
     pub field: usize,
     pub response: Option<Response>,
+    /// The response before the current one (in memory), for the Diff tab.
+    pub previous: Option<crate::diff::Snapshot>,
+    /// Local diagnostics of the editors, refreshed after a typing pause.
+    pub diagnostics: Vec<crate::diagnostics::Diagnostic>,
+    pub diag_due: Option<std::time::Instant>,
     pub running: Option<Running>,
     pub watch: Option<Watch>,
     pub services: Option<Vec<ServiceInfo>>,
@@ -149,6 +192,7 @@ impl Tab {
         Self {
             id,
             path,
+            external: false,
             name,
             saved,
             is_dirty,
@@ -157,6 +201,9 @@ impl Tab {
             resp_tab: 0,
             field: 0,
             response: None,
+            previous: None,
+            diagnostics: Vec::new(),
+            diag_due: None,
             running: None,
             watch: None,
             services: None,
@@ -220,6 +267,11 @@ impl Tab {
 
     pub fn refresh_model(&mut self) {
         self.model = self.ed.to_request();
+        // The `[origin]` table has no editor: the model keeps the saved one,
+        // so the tab is not dirty and a send validates against the spec.
+        if let (Request::Http(m), Some(Request::Http(s))) = (&mut self.model, self.saved.as_ref()) {
+            m.origin = s.origin.clone();
+        }
         self.is_dirty = self.saved.as_ref() != Some(&self.model);
     }
 
@@ -230,6 +282,9 @@ impl Tab {
     pub fn set_saved(&mut self, saved: Option<Request>) {
         self.saved = saved;
         self.is_dirty = self.saved.as_ref() != Some(&self.model);
+        if self.saved.is_some() {
+            self.external = false;
+        }
     }
 
     pub fn dirty(&self) -> bool {
@@ -442,6 +497,7 @@ mod tests {
         Request::Http(HttpRequest {
             method: "POST".into(),
             url: "{{base}}/x".into(),
+            origin: None,
             params: vec![KeyValue::new("a", "1"), KeyValue::new("b", "2").disabled()],
             headers: vec![KeyValue::new("X", "y")],
             body: Body::Multipart {

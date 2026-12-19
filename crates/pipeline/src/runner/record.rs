@@ -74,27 +74,90 @@ fn log_send(entry: &HistoryEntry) {
 
 /// Appends to the history on this thread. Only for the early failure paths
 /// that run in closures; [`write_history`] is the normal path.
-pub(super) fn append_history(ctx: &RunCtx, entry: &HistoryEntry) {
+pub(super) fn append_history(ctx: &RunCtx, template: &Request, entry: &HistoryEntry) {
     log_send(entry);
     if let Some(h) = &ctx.history {
         let _ = history::append(&h.path, entry, h.max_entries);
     }
+    record_side(ctx, template, entry);
 }
 
 /// Appends to the history off the async workers: the append takes a file lock
 /// and may trim the file. `response` becomes the entry's response file.
 pub(super) async fn write_history(
     ctx: &RunCtx,
+    template: &Request,
     entry: &HistoryEntry,
     response: Option<sendito_store::examples::Example>,
 ) {
     log_send(entry);
-    if let Some(h) = ctx.history.clone() {
-        let entry = entry.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            history::append_with_response(&h.path, &entry, h.max_entries, response.as_ref())
-        })
-        .await;
+    let h = ctx.history.clone();
+    let profile = profile_entry(ctx, template, entry);
+    let profile_path = ctx.profile.as_ref().map(|p| p.path.clone());
+    let audit = audit_entry(ctx, entry);
+    let audit_path = ctx.audit.as_ref().map(|a| a.path.clone());
+    if h.is_none() && profile.is_none() && audit.is_none() {
+        return;
+    }
+    let entry = entry.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        if let Some(h) = h {
+            let _ =
+                history::append_with_response(&h.path, &entry, h.max_entries, response.as_ref());
+        }
+        if let (Some(p), Some(e)) = (profile_path, profile) {
+            let _ = sendito_store::profile::append(&p, &e);
+        }
+        if let (Some(p), Some(e)) = (audit_path, audit) {
+            let _ = sendito_store::audit::append(&p, &e);
+        }
+    })
+    .await;
+}
+
+/// The profile entry of a normal send, when the response has a status.
+fn profile_entry(
+    ctx: &RunCtx,
+    template: &Request,
+    entry: &HistoryEntry,
+) -> Option<sendito_store::profile::ProfileEntry> {
+    ctx.profile.as_ref()?;
+    let status = entry.status?;
+    let status = u16::try_from(status).ok();
+    Some(sendito_store::profile::ProfileEntry::new(
+        sendito_core::fingerprint::request_fingerprint(template, ctx.env.as_deref()),
+        ctx.env.clone(),
+        status,
+        entry.duration_ms,
+        entry.size,
+    ))
+}
+
+/// The audit entry of a send on a production environment.
+fn audit_entry(ctx: &RunCtx, entry: &HistoryEntry) -> Option<sendito_store::audit::AuditEntry> {
+    let sink = ctx.audit.as_ref()?;
+    Some(sendito_store::audit::AuditEntry {
+        ts: entry.ts.clone(),
+        env: entry.env.clone(),
+        source: sink.source.to_string(),
+        name: entry.name.clone(),
+        path: entry.path.clone(),
+        badge: entry.badge.clone(),
+        target: entry.target.clone(),
+        status: entry.status,
+        duration_ms: entry.duration_ms,
+        size: entry.size,
+        error: entry.error.clone(),
+    })
+}
+
+/// Writes the profile and audit records synchronously (early paths).
+fn record_side(ctx: &RunCtx, template: &Request, entry: &HistoryEntry) {
+    if let (Some(p), Some(e)) = (ctx.profile.as_ref(), profile_entry(ctx, template, entry)) {
+        let _ = sendito_store::profile::append(&p.path, &e);
+    }
+    if let (Some(a), Some(e)) = (ctx.audit.as_ref(), audit_entry(ctx, entry)) {
+        let _ = sendito_store::audit::append(&a.path, &e);
     }
 }
 
@@ -168,5 +231,37 @@ pub(super) fn scrub_event(ev: Event, secrets: &[String]) -> Event {
             at,
         },
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn early_failures_are_audited() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".sendito/audit.jsonl");
+        let ctx = RunCtx {
+            audit: Some(AuditSink {
+                path: path.clone(),
+                source: "test",
+            }),
+            ..RunCtx::default()
+        };
+        let template = Request::new_http();
+        let entry = history_entry(
+            &ctx,
+            &template,
+            "https://example.com".into(),
+            None,
+            0,
+            0,
+            Some("boom".into()),
+        );
+        append_history(&ctx, &template, &entry);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"source\":\"test\""), "{text}");
+        assert!(text.contains("\"error\":\"boom\""), "{text}");
     }
 }

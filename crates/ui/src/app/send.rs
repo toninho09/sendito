@@ -161,18 +161,44 @@ impl App {
                     buttons.push("Define".into());
                 }
                 buttons.push("Cancel".into());
-                self.confirm_send(Confirm {
-                    title: "Undefined variables".into(),
+                self.confirm_send(Confirm::new(
+                    "Undefined variables",
                     message,
-                    sel: buttons.len() - 1,
                     buttons,
-                    action: ConfirmAction::SendAnyway {
+                    ConfirmAction::SendAnyway {
                         missing: un.to_vec(),
                     },
-                });
+                ));
                 return;
             }
         }
+        let watch_confirmed =
+            from_watch && tab.watch.as_ref().is_some_and(|w| w.production_confirmed);
+        if self.active_env_production
+            && !self.production_ok
+            && !watch_confirmed
+            && sendito_core::fingerprint::needs_production_confirmation(&req)
+        {
+            let env = self.active_env.clone().unwrap_or_default();
+            let where_ = tab.path.clone().unwrap_or_else(|| tab.name.clone());
+            let message = format!(
+                "{} in environment \"{env}\" marked production ({}). Send anyway?",
+                req.badge(),
+                where_
+            );
+            self.confirm_send(Confirm::new(
+                "Production environment",
+                message,
+                vec!["Send anyway".into(), "Cancel".into()],
+                ConfirmAction::SendProduction {
+                    confirmed,
+                    from_watch,
+                },
+            ));
+            return;
+        }
+        let production_allowed = self.production_ok || watch_confirmed;
+        self.production_ok = false;
         let id = tab.id;
         let Some(kept) = self.asked_values(id, &req, &names, from_watch) else {
             return;
@@ -180,12 +206,20 @@ impl App {
         let tab = &mut self.tabs[self.active];
         let name = tab.name.clone();
         let edited = tab.path.is_some() && tab.dirty();
+        let previous = if from_watch {
+            None
+        } else {
+            crate::diff::Snapshot::from_previous_response(tab.response.as_ref())
+        };
         // A watch repeat keeps the last response on screen until the new
         // one arrives and takes over its view.
         if !(from_watch && tab.response.is_some()) {
             let mut resp = Response::new();
             resp.summary.status = String::new();
             tab.response = Some(resp);
+        }
+        if !from_watch {
+            tab.previous = previous;
         }
         if let (Some(note), Some(resp)) = (&folder_note, tab.response.as_mut()) {
             resp.messages.doc.append_text(&format!("note: {note}\n"));
@@ -203,6 +237,14 @@ impl App {
         let active = self.active_env.clone();
         let runtime = self.runtime.clone();
         let tx = self.tx.clone();
+        let pending_profile = if !from_watch && self.project.config.history.enabled {
+            let env = self.active_env.clone();
+            let fp = sendito_core::fingerprint::request_fingerprint(&req, env.as_deref());
+            let before = sendito_store::profile::summary(&self.profiles, &fp, env.as_deref());
+            Some(crate::tab::PendingProfile { fp, env, before })
+        } else {
+            None
+        };
         let then = match req {
             Request::Sse(s) => ScopeThen::Sse {
                 tab: id,
@@ -216,6 +258,7 @@ impl App {
                 name,
                 path,
                 from_watch,
+                production_allowed,
             },
             Request::Grpc(g) => ScopeThen::Grpc {
                 tab: id,
@@ -268,6 +311,8 @@ impl App {
             control: None,
             started: Instant::now(),
             streaming_input: false,
+            bell_rang: false,
+            profile: pending_profile,
         });
         // The watched request was just sent: the next repeat is a full interval
         // away, also after a manual send.
@@ -289,16 +334,7 @@ impl App {
         secrets: bool,
     ) {
         let active = self.tab().is_some_and(|t| t.id == tab);
-        if let Some(t) = self.tab_by_id(tab) {
-            t.running = None;
-            t.watch = None;
-            if t.response
-                .as_ref()
-                .is_some_and(|r| r.summary.status.is_empty())
-            {
-                t.response = None;
-            }
-        }
+        self.stop_send(tab);
         let list = runner::unresolved_list(un, scope);
         // Another tab, or a dialog the user is working in (which must not
         // be replaced): the status line says it instead.
@@ -328,18 +364,32 @@ impl App {
                 ),
             )
         };
-        self.confirm_send(Confirm {
-            title: title.into(),
+        self.confirm_send(Confirm::new(
+            title,
             message,
-            buttons: vec!["Send anyway".into(), "Cancel".into()],
-            sel: 1,
-            action: ConfirmAction::SendMissingSecrets,
-        });
+            vec!["Send anyway".into(), "Cancel".into()],
+            ConfirmAction::SendMissingSecrets,
+        ));
+    }
+
+    /// Ends the send of the tab `tab` before it goes out: nothing runs, a
+    /// watch stops, and the empty response of the send goes.
+    pub(super) fn stop_send(&mut self, tab: u64) {
+        if let Some(t) = self.tab_by_id(tab) {
+            t.running = None;
+            t.watch = None;
+            if t.response
+                .as_ref()
+                .is_some_and(|r| r.summary.status.is_empty())
+            {
+                t.response = None;
+            }
+        }
     }
 
     /// Opens a dialog that stops a send until the user answers, and writes
     /// its title and message to the debug log.
-    fn confirm_send(&mut self, confirm: Confirm) {
+    pub(super) fn confirm_send(&mut self, confirm: Confirm) {
         sendito_store::debug_log::log(
             "WARN",
             &format!("not sent: {}: {}", confirm.title, confirm.message),
@@ -348,11 +398,17 @@ impl App {
     }
 
     pub(super) fn run_ctx(&self, name: String, path: Option<String>) -> RunCtx {
+        let production = self
+            .active_env
+            .as_deref()
+            .is_some_and(|e| self.project.envs.is_production(e));
+        let mut ctx = RunCtx::of(&self.project, name, path);
+        ctx.set_production(production, "tui");
         RunCtx {
             env: self.active_env.clone(),
             schemas: self.schemas.clone(),
             mask_echoed_secrets: true,
-            ..RunCtx::of(&self.project, name, path)
+            ..ctx
         }
     }
 
@@ -433,13 +489,16 @@ impl App {
                 name,
                 path,
                 from_watch,
+                production_allowed,
             } => {
                 if self.tabs.iter().all(|t| t.id != tab || t.running.is_none()) {
                     return; // cancelled meanwhile
                 }
                 let mut ctx = self.run_ctx(name, path);
+                ctx.production_allowed = production_allowed;
                 if from_watch {
                     ctx.history = None;
+                    ctx.profile = None;
                 }
                 let task = self.rt.spawn(async move {
                     let outcome = runner::exec_http(&ctx, &req, scope, errors).await;

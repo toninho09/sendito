@@ -14,11 +14,14 @@ pub enum SettingId {
     Sidebar,
     Mouse,
     ConfirmQuit,
+    ConfirmDestination,
+    ReopenTabs,
     StickyFolders,
     History,
     HistoryMax,
     HistoryBody,
     WatchInterval,
+    BellAfter,
     StreamKept,
     Hints,
     HidePlainSecrets,
@@ -55,11 +58,14 @@ impl SettingId {
             Sidebar => ("ui", "sidebar"),
             Mouse => ("ui", "mouse"),
             ConfirmQuit => ("ui", "confirm_quit"),
+            ConfirmDestination => ("ui", "confirm_destination"),
+            ReopenTabs => ("ui", "reopen_tabs"),
             StickyFolders => ("ui", "sticky_folders"),
             History => ("history", "enabled"),
             HistoryMax => ("history", "max_entries"),
             HistoryBody => ("history", "max_body_kb"),
             WatchInterval => ("ui", "watch_interval_s"),
+            BellAfter => ("ui", "bell_after_s"),
             StreamKept => ("ui", "stream_messages_kept"),
             Hints => ("ui", "hints"),
             HidePlainSecrets => ("ui", "hide_plain_secrets"),
@@ -90,6 +96,7 @@ impl SettingId {
             HistoryMax
                 | HistoryBody
                 | WatchInterval
+                | BellAfter
                 | StreamKept
                 | HttpTimeout
                 | GrpcDeadline
@@ -123,6 +130,15 @@ impl SettingId {
         matches!(self, SettingId::Theme)
     }
 
+    /// A TLS certificate path typed as a file name: F2 browses for it
+    /// (`App::open_setting_file_picker`).
+    pub fn tls_path(self) -> bool {
+        matches!(
+            self,
+            SettingId::TlsCa | SettingId::TlsCert | SettingId::TlsKey
+        )
+    }
+
     /// The value is a duration in milliseconds, shown and typed as "30 s".
     pub fn duration(self) -> bool {
         use SettingId::*;
@@ -136,7 +152,7 @@ impl SettingId {
     pub fn min(self) -> Option<u64> {
         use SettingId::*;
         match self {
-            GrpcDeadline | WsTimeout | MqttTimeout | HistoryBody | McpIdle => Some(0),
+            GrpcDeadline | WsTimeout | MqttTimeout | HistoryBody | McpIdle | BellAfter => Some(0),
             HistoryMax | WatchInterval | StreamKept | HttpTimeout | SseTimeout | McpTimeout
             | MaxBody => Some(1),
             _ => None,
@@ -240,10 +256,16 @@ pub const SETTINGS: &[(SettingId, &str)] = &[
     (SettingId::StickyFolders, "Pin folders while scrolling"),
     (SettingId::Mouse, "Mouse support"),
     (SettingId::ConfirmQuit, "Confirm quit with unsaved changes"),
+    (
+        SettingId::ConfirmDestination,
+        "Confirm first send to a destination",
+    ),
+    (SettingId::ReopenTabs, "Reopen tabs"),
     (SettingId::History, "Record history"),
     (SettingId::HistoryMax, "History entries kept"),
     (SettingId::HistoryBody, "History response body"),
     (SettingId::WatchInterval, "Watch interval"),
+    (SettingId::BellAfter, "Bell after"),
     (SettingId::StreamKept, "Stream messages kept"),
     (SettingId::HttpTimeout, "HTTP request timeout"),
     (SettingId::GrpcDeadline, "gRPC deadline"),

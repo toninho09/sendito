@@ -36,31 +36,44 @@ mod actions;
 mod ask;
 mod commands;
 mod completion;
+mod destination;
+mod diagnostics;
 mod dialogs;
+mod diff;
 mod env;
 mod examples;
 mod external;
+mod external_changes;
 mod folders;
 mod help;
+pub use help::cli_help;
 mod hints;
 mod history;
 mod import_export;
 mod ingest;
 mod keys;
 mod mcp;
+mod menu;
 mod mouse;
 mod mqtt;
 mod overlay_keys;
+mod profiles;
 mod query;
 mod run_tab;
 mod schema;
+mod search;
 mod send;
 mod settings;
+mod snippets;
 mod sse;
 mod text;
+mod theme_editor;
 mod tree_ops;
+mod visited;
+mod watch;
 
 pub use folders::folder_label;
+pub(crate) use history::history_window_start;
 pub use settings::*;
 pub use text::*;
 
@@ -112,6 +125,14 @@ pub enum Hit {
     NewTab,
     EnvSelector,
     HelpButton,
+    /// The `Ctrl+P menu` key cap of the top bar.
+    MenuButton,
+    /// The `Ctrl+Q quit` key cap of the top bar.
+    QuitButton,
+    /// The thumb of a scrollbar of the main view.
+    ScrollThumb(ScrollId),
+    /// The track of that scrollbar, outside the thumb.
+    ScrollTrack(ScrollId),
     SidebarMode(SidebarMode),
     SidebarArea,
     TreeRow(usize),
@@ -129,6 +150,16 @@ pub enum Hit {
         line: usize,
         col: usize,
     },
+    /// A Lua script error line in the response: the script origin ("request"
+    /// or a folder name), the Scripts section (3 = Lua pre, 4 = Lua post)
+    /// and the 1-based line in the editor.
+    ScriptError {
+        origin: String,
+        section: usize,
+        line: usize,
+    },
+    /// The problems indicator in the request pane border.
+    Problems,
     /// One option of a choice field drawn as chips (the body type).
     ChoiceOption {
         field: usize,
@@ -163,8 +194,31 @@ pub enum Hit {
     Overlay(OverlayHit),
     /// A row of the completion popup.
     CompleteItem(usize),
-    /// A key of the Ctrl+W menu, or (`None`) the rest of its box.
+    /// A key of the Ctrl+W menu or a row of the context menu, or (`None`) the
+    /// rest of its box.
     Menu(Option<crate::keymap::Action>),
+}
+
+/// A row of the menu of the right button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuRow {
+    /// The title of a group of the global commands.
+    Group(&'static str),
+    /// A command with the label of its row.
+    Command(Action, &'static str),
+}
+
+/// The menu of the right button: the commands of the pane or of the dialog
+/// under the pointer, listed at the pointer. `ctx` is the keymap context of
+/// the rows; `Ctx::Dialog` marks the menu of a dialog. `sel` is the index in
+/// `rows` of the selected command.
+#[derive(Debug, Clone)]
+pub struct ContextMenu {
+    pub at: (u16, u16),
+    pub ctx: Ctx,
+    pub title: String,
+    pub rows: Vec<MenuRow>,
+    pub sel: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,6 +235,8 @@ pub enum RespAction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OverlayHit {
+    ThemeName,
+    ThemeColor(usize),
     Item(usize),
     Button(usize),
     Input,
@@ -199,6 +255,8 @@ pub enum OverlayHit {
     EnvDotenv,
     /// The Theme line of the environment editor.
     EnvTheme,
+    /// The Production line of the environment editor.
+    EnvProduction,
     /// An entry of a record editor's list; the last is the "new" row.
     RecList(usize),
     /// A form field of a record editor, by its index in `visible()`.
@@ -224,7 +282,25 @@ pub enum OverlayHit {
     KeyButton(usize),
     /// Dead space inside a dialog frame; clicking it does nothing.
     Dialog,
+    /// The text area of the value window (the report dialog).
+    ReportView,
+    /// A row of the "Close tabs?" dialog, by its index.
+    DirtyRow(usize),
+    /// The `save` or `discard` choice of a row of the "Close tabs?" dialog.
+    DirtyChoice {
+        row: usize,
+        choice: TabChoice,
+    },
     Outside,
+}
+
+/// A quit in progress: the rows of the "Close tabs?" dialog, and how many
+/// are handled. A row whose tab has no file waits for the "Save request"
+/// prompt; when that prompt is accepted the quit continues from `done`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Closing {
+    pub rows: Vec<(u64, TabChoice)>,
+    pub done: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -240,6 +316,69 @@ pub enum Drag {
         field: Option<usize>,
         bar: bool,
     },
+    /// A scrollbar thumb: `grab` is the row of the thumb under the pointer.
+    Scroll {
+        id: ScrollId,
+        grab: u16,
+    },
+    /// A text selection drag in a viewer: the response pane, or the value
+    /// window (`report`). `rect` is the viewer area the drag started in.
+    Viewer {
+        report: bool,
+        rect: Rect,
+    },
+}
+
+/// A scrollbar of the main view that the mouse drags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollId {
+    Tree,
+    Response,
+}
+
+/// Where a frame drew a scrollbar: the bordered area, the position of the
+/// view in the content, the length of the content and the rows of the view.
+#[derive(Debug, Clone, Copy)]
+pub struct ScrollBar {
+    pub outer: Rect,
+    pub id: ScrollId,
+    pub pos: usize,
+    pub len: usize,
+    pub view: usize,
+}
+
+/// The thumb of the scrollbar of `outer`: its row on the track and its
+/// height. None when the content fits the view.
+pub fn thumb(outer: Rect, pos: usize, len: usize, view: usize) -> Option<(usize, usize)> {
+    if outer.height < 4 || len <= view || view == 0 {
+        return None;
+    }
+    let track = (outer.height - 2) as usize;
+    let size = (track * view / len).clamp(1, track);
+    let max_pos = len - view;
+    let off = (pos.min(max_pos) * (track - size) + max_pos / 2)
+        .checked_div(max_pos)
+        .unwrap_or(0);
+    Some((off, size))
+}
+
+/// The position in the content that puts the thumb at `off` on the track.
+/// At the end of the track the position is `usize::MAX`: the caller cuts it
+/// to the last row of its content.
+pub fn scroll_pos(outer: Rect, off: usize, len: usize, view: usize) -> usize {
+    let Some((_, size)) = thumb(outer, 0, len, view) else {
+        return 0;
+    };
+    let track = (outer.height - 2) as usize;
+    let run = track - size;
+    let max_pos = len.saturating_sub(view);
+    if run == 0 {
+        return usize::MAX;
+    }
+    if off >= run {
+        return usize::MAX;
+    }
+    (off * max_pos + run / 2) / run
 }
 
 pub enum AppMsg {
@@ -290,6 +429,14 @@ pub enum AppMsg {
         job: u64,
         result: Result<CookiesOutcome, String>,
     },
+    /// The execution profiles loaded from disk.
+    Profiles(Vec<sendito_store::profile::ProfileEntry>),
+    /// Full-text search results for the palette.
+    Search {
+        seq: u64,
+        hits: Vec<crate::search::SearchHit>,
+        index: Option<std::sync::Arc<crate::search::SearchIndex>>,
+    },
     /// The result of the record editor's connection test: the number of
     /// tools, or why the listing failed.
     McpTest {
@@ -338,6 +485,8 @@ const NOTE_TTL: Duration = Duration::from_secs(10);
 
 /// The last row of the cookie jar picker.
 const CLEAR_COOKIES: &str = "Clear all cookies";
+/// The palette keeps at most this many commands in its history.
+const COMMAND_HISTORY_MAX: usize = 100;
 
 /// Outcome of a `:cookies` command, produced off the UI thread (the jar is
 /// guarded by a cross-process lock).
@@ -360,6 +509,7 @@ pub enum ScopeThen {
         name: String,
         path: Option<String>,
         from_watch: bool,
+        production_allowed: bool,
     },
     Grpc {
         tab: u64,
@@ -442,8 +592,21 @@ pub struct App {
     pub tree: TreeState,
     pub sidebar_mode: SidebarMode,
     pub history: Option<Vec<HistoryEntry>>,
+    /// Execution profile samples of the collection, oldest first.
+    pub profiles: Vec<sendito_store::profile::ProfileEntry>,
+    /// Full-text search state of the palette.
+    pub search_hits: Vec<crate::search::SearchHit>,
+    /// The texts the palette ran (a `:command` or the text that picked a
+    /// row), oldest first. Memory only: it dies with the process.
+    pub command_history: Vec<String>,
+    search_index: Option<std::sync::Arc<crate::search::SearchIndex>>,
+    search_seq: u64,
+    search_due: Option<Instant>,
+    search_query: String,
+    search_job: Option<tokio::task::JoinHandle<()>>,
     pub history_sel: usize,
     pub history_scroll: usize,
+    pub history_filter: TextEditor,
     /// Whether the next draw should scroll `history_sel` into view; the wheel
     /// disarms it to allow free browsing (same idea as `TreeState::follow`).
     pub history_follow: bool,
@@ -453,14 +616,21 @@ pub struct App {
     pub layout: Layout,
     pub zoom: bool,
     pub active_env: Option<String>,
+    /// The active environment is marked production.
+    pub active_env_production: bool,
     pub env_list: Vec<String>,
     pub runtime: BTreeMap<String, VarValue>,
     pub names: Scope,
     /// The settings of every folder that has a `folder.toml`, by folder path.
     pub folders: BTreeMap<String, FolderSettings>,
     pub clipboard: Clipboard,
+    /// A request ran for `[ui] bell_after_s`: the event loop rings the
+    /// terminal bell and clears the flag.
+    pub bell: bool,
     pub pending: Vec<Chord>,
     pub overlay: Option<Overlay>,
+    /// The menu of the right button; not an overlay: it does not dim or block.
+    pub menu: Option<ContextMenu>,
     /// Inline completion popup; not an overlay: it does not dim or block.
     pub complete: Option<crate::complete::Completion>,
     pub status: Option<(String, StatusKind, Instant)>,
@@ -472,9 +642,20 @@ pub struct App {
     /// Where the last frame put the terminal cursor (None: hidden).
     pub last_cursor: Option<(u16, u16)>,
     pub rt: tokio::runtime::Handle,
+    /// The clock of the interface, read at each draw; tests set it to a
+    /// fixed time.
+    pub now: fn() -> time::OffsetDateTime,
     pub tx: mpsc::UnboundedSender<AppMsg>,
     pub rx: mpsc::UnboundedReceiver<AppMsg>,
+    /// The tabs the user visited, newest last, and where in that list the
+    /// active tab is (for `Alt+Left` and `Alt+Right`).
+    pub visited: Vec<u64>,
+    pub visited_at: usize,
+    /// A quit that waits for a "Save request" prompt.
+    pub closing: Option<Closing>,
     pub hits: Vec<(Rect, Hit)>,
+    /// The scrollbars of the last frame, for the mouse.
+    pub scroll_bars: Vec<ScrollBar>,
     pub areas: Areas,
     pub drag: Option<Drag>,
     pub drop_target: Option<String>,
@@ -504,6 +685,11 @@ pub struct App {
     /// Set by "Send anyway" in the "Secrets not loaded" dialog, for the next
     /// send only.
     secrets_ok: bool,
+    /// A production confirmation was just accepted for the next send.
+    production_ok: bool,
+    /// A send that waits for the answer of the destination dialog, with its
+    /// scope ready.
+    held_send: Option<destination::HeldSend>,
     /// The `$prompt` / `$select` questions of a send, while they are asked.
     asks: Option<ask::Asks>,
     /// The answers of the last questions, for the next send of that tab only.
@@ -515,6 +701,9 @@ pub struct App {
     pub mcp_pool: sendito_pipeline::mcp::Pool,
     /// The stamp of the Lua catalog files and when `tick` last read it.
     lua_stamp: (u64, Instant),
+    /// The stamps of the files another program may write (request files,
+    /// config, themes) and when `tick` last read them.
+    pub stamps: (sendito_store::watch::Stamps, Instant),
     /// Credentials typed as plain text show as typed although Hide plain
     /// secrets is on (`Ctrl+W *`).
     pub reveal_secrets: bool,
@@ -527,6 +716,8 @@ pub struct App {
     pub config_scope: ConfigScope,
     /// The prompt or import dialog parked behind its discard confirmation.
     pub parked_dialog: Option<Overlay>,
+    /// The value window parked behind its "Copy as" picker.
+    pub parked_report: Option<Report>,
     /// The last report dialog (title, text), reopened by :report.
     pub last_report: Option<(String, String)>,
     pub cursor: Option<(u16, u16)>,
@@ -552,6 +743,12 @@ struct McpLoginThen {
 
 impl App {
     pub fn new(project: Project, session: Session, rt: tokio::runtime::Handle) -> Self {
+        let mut session = session;
+        if !project.config.ui.reopen_tabs {
+            // The layout stays; the tabs and the active tab do not.
+            session.tabs.clear();
+            session.active_tab = 0;
+        }
         let mut warnings = project.warnings.clone();
         let (keymap, kw) = Keymap::defaults().with_overrides(&project.config.keymap);
         warnings.extend(kw);
@@ -585,6 +782,9 @@ impl App {
         let tree = TreeState::new(root, session.expanded.clone(), session.favorites.clone());
         let env_list = project.envs.list();
         let active_env = session.active_env.clone().filter(|e| env_list.contains(e));
+        let active_env_production = active_env
+            .as_deref()
+            .is_some_and(|e| project.envs.is_production(e));
         let runtime: BTreeMap<String, VarValue> = session
             .runtime_vars
             .iter()
@@ -595,6 +795,7 @@ impl App {
             sendito_store::lua_lib::stamp(&project.envs.lua_dirs),
             Instant::now(),
         );
+        let stamps = (external_changes::watch_stamps(&project), Instant::now());
         let (tx, rx) = mpsc::unbounded_channel();
         let icons = crate::icons::Icons::by_name(&project.config.ui.icons);
         let mut app = App {
@@ -612,30 +813,47 @@ impl App {
             tree,
             sidebar_mode: SidebarMode::Tree,
             history: None,
+            profiles: Vec::new(),
+            search_hits: Vec::new(),
+            command_history: Vec::new(),
+            search_index: None,
+            search_seq: 0,
+            search_due: None,
+            search_query: String::new(),
+            search_job: None,
             history_sel: 0,
             history_scroll: 0,
+            history_filter: TextEditor::single("").with_placeholder("filter history"),
             history_follow: true,
             tabs: Vec::new(),
             active: 0,
             focus: Focus::Sidebar,
             layout: session.layout.clone(),
             zoom: false,
+            active_env_production,
             active_env,
             env_list,
             runtime,
             names,
             folders: BTreeMap::new(),
             clipboard: Clipboard::default(),
+            bell: false,
             pending: Vec::new(),
             overlay: None,
+            menu: None,
             status: None,
             jq_debounce: crate::tab::JQ_DEBOUNCE,
             home: std::env::var_os("HOME").map(PathBuf::from),
             last_cursor: None,
             rt,
+            now: time::OffsetDateTime::now_utc,
             tx,
             rx,
+            visited: Vec::new(),
+            visited_at: 0,
+            closing: None,
             hits: Vec::new(),
+            scroll_bars: Vec::new(),
             areas: Areas::default(),
             drag: None,
             drop_target: None,
@@ -660,16 +878,20 @@ impl App {
             size: (80, 24),
             parked_env: None,
             secrets_ok: false,
+            production_ok: false,
+            held_send: None,
             asks: None,
             answers: None,
             prompt_values: session.prompt_values.clone(),
             lua_stamp,
+            stamps,
             mcp_pool: Default::default(),
             reveal_secrets: false,
             parked_records: None,
             parked_keymap: None,
             config_scope: session.config_scope,
             parked_dialog: None,
+            parked_report: None,
             last_report: None,
             cursor: None,
             complete: None,
@@ -677,12 +899,12 @@ impl App {
         warnings.extend(app.apply_env_theme());
         app.load_folders();
         app.restore_tabs(&session);
+        if app.project.config.history.enabled {
+            app.load_history();
+            app.load_profiles();
+        }
         if app.tabs.is_empty() {
             app.focus = Focus::Sidebar;
-            // The start screen lists the most recent requests.
-            if app.project.config.history.enabled {
-                app.load_history();
-            }
         }
         if !warnings.is_empty() {
             app.set_status(warnings.join(" · "), StatusKind::Warn);
@@ -700,7 +922,7 @@ impl App {
                 tab.pinned = t.pinned;
             }
         }
-        self.active = s.active_tab.min(self.tabs.len().saturating_sub(1));
+        self.set_active(s.active_tab.min(self.tabs.len().saturating_sub(1)));
         if !self.tabs.is_empty() {
             self.focus = self.top_bar_focus();
         }
@@ -844,7 +1066,9 @@ impl App {
             self.status = None;
         }
         let ran = self.run_due_queries() || expired;
-        if self.reload_lua_catalog() {
+        let diag = self.run_due_diagnostics(Instant::now());
+        let searched = self.run_search_due(Instant::now());
+        if self.reload_lua_catalog() || self.reload_external_changes() {
             return true;
         }
         self.mcp_pool
@@ -852,12 +1076,21 @@ impl App {
         // Skip missed intervals while a request is running. Each watched tab
         // can continue in the background; dialogs pause automatic sends.
         let now = Instant::now();
+        let bell_after = self.project.config.ui.bell_after_s;
         for tab in &mut self.tabs {
-            if tab.running.is_some()
-                && let Some(w) = &mut tab.watch
-                && now >= w.next
-            {
-                w.next = now + w.interval;
+            if let Some(r) = &mut tab.running {
+                if !r.bell_rang
+                    && bell_after > 0
+                    && r.started.elapsed() >= Duration::from_secs(bell_after)
+                {
+                    r.bell_rang = true;
+                    self.bell = true;
+                }
+                if let Some(w) = &mut tab.watch
+                    && now >= w.next
+                {
+                    w.next = now + w.interval;
+                }
             }
         }
         // The keymap editor ends a recording after a pause.
@@ -903,7 +1136,7 @@ impl App {
             }
             changed = true;
         }
-        changed || ran
+        changed || ran || diag || searched
     }
 
     /// Runs the jq bar text whose typing pause ended. Returns whether one ran.
@@ -974,11 +1207,44 @@ impl App {
             );
             return;
         }
-        tab.watch = Some(Watch::new(Duration::from_secs(s)));
+        let needs = self.active_env_production
+            && sendito_core::fingerprint::needs_production_confirmation(&tab.model);
+        if needs {
+            let env = self.active_env.clone().unwrap_or_default();
+            let message = format!(
+                "Watch {} in environment \"{env}\" marked production? Each repeat will send it.",
+                tab.badge()
+            );
+            self.overlay = Some(Overlay::Confirm(Confirm::new(
+                "Production environment",
+                message,
+                vec!["Start watch".into(), "Cancel".into()],
+                ConfirmAction::StartWatch {
+                    seconds: s,
+                    options: crate::tab::WatchOptions::default(),
+                },
+            )));
+            return;
+        }
+        self.start_watch(s, crate::tab::WatchOptions::default(), false);
+    }
+
+    pub(super) fn start_watch(
+        &mut self,
+        seconds: u64,
+        options: crate::tab::WatchOptions,
+        production_confirmed: bool,
+    ) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let mut watch = Watch::with_options(Duration::from_secs(seconds), options);
+        watch.production_confirmed = production_confirmed;
+        tab.watch = Some(watch);
         let key = self.keymap.hint(Action::WatchToggle, self.vim);
         self.set_status(
             format!(
-                "watch on: sending every {s} s until {key}, cancel, close or change environment"
+                "watch on: sending every {seconds} s until {key}, cancel, close or change environment"
             ),
             StatusKind::Ok,
         );

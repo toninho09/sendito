@@ -12,13 +12,16 @@ impl App {
         match a {
             Action::Send => {
                 if self.focus == Focus::Sidebar && self.sidebar_mode == SidebarMode::History {
-                    self.open_history(self.history_sel, true);
+                    if self.history_matches().contains(&self.history_sel) {
+                        self.open_history(self.history_sel, true);
+                    }
                 } else {
                     self.send(false);
                 }
             }
             Action::Cancel => self.cancel(),
             Action::WatchToggle => self.toggle_watch(None),
+            Action::CompareResponse => self.diff_command(""),
             Action::EndStream => self.end_stream(),
             Action::Save => self.save(),
             Action::Quit => self.request_quit(),
@@ -31,6 +34,8 @@ impl App {
             Action::CloseTab => self.close_tab(false),
             Action::NextTab => self.switch_tab(1),
             Action::PrevTab => self.switch_tab(-1),
+            Action::TabBack => self.tab_back(),
+            Action::TabForward => self.tab_forward(),
             Action::TogglePin => self.toggle_pin(),
             Action::ToggleFavorite => self.toggle_favorite(),
             Action::FocusLeft => self.focus_dir(-1, 0),
@@ -64,6 +69,9 @@ impl App {
             | Action::JqHistoryNext
             | Action::JqBypass => self.query_action(a),
             Action::Help => self.open_help(),
+            Action::PaneMenu => {
+                self.open_pane_menu_at_focus();
+            }
             Action::Settings => self.open_settings(SettingId::Theme),
             Action::SelectEnv => self.open_env_picker(),
             Action::ManageEnvs => self.open_env_editor(),
@@ -81,6 +89,7 @@ impl App {
             Action::Import => self.open_import(""),
             Action::ExportCurl => self.export_curl(false),
             Action::FormatBody => self.format_body(),
+            Action::ToggleComment => self.toggle_comment_command(),
             Action::ExternalEdit => self.edit_externally(),
             Action::MoveToSecret => self.prompt_move_to_secret(),
             Action::RevealSecrets => self.reveal_secrets = !self.reveal_secrets,
@@ -108,6 +117,11 @@ impl App {
             Action::TreeDuplicate => self.tree_duplicate(),
             Action::TreeDelete => self.tree_delete(),
             Action::TreeMove => self.tree_move(),
+            Action::TreeToggleMark => self.tree_toggle_mark(),
+            Action::TreeClearMarks => {
+                self.tree.clear_marks();
+                self.set_status("marks cleared", StatusKind::Info);
+            }
             Action::TreeFilter => {
                 self.focus = Focus::Filter;
                 self.sidebar_mode = SidebarMode::Tree;
@@ -120,6 +134,10 @@ impl App {
             Action::Bottom => self.cursor_edge(true),
             Action::ScrollLeft => self.with_viewer(|v| v.hscroll_by(-8)),
             Action::ScrollRight => self.with_viewer(|v| v.hscroll_by(8)),
+            Action::SelLeft => self.with_viewer(|v| v.sel_step(-1, 0)),
+            Action::SelRight => self.with_viewer(|v| v.sel_step(1, 0)),
+            Action::SelUp => self.with_viewer(|v| v.sel_step(0, -1)),
+            Action::SelDown => self.with_viewer(|v| v.sel_step(0, 1)),
             Action::ViewPretty => self.set_view(ViewMode::Pretty),
             Action::ViewRaw => self.set_view(ViewMode::Raw),
             Action::ViewHex => self.set_view(ViewMode::Hex),
@@ -127,6 +145,7 @@ impl App {
             Action::Filter => self.open_filter(),
             Action::FilterHere => self.filter_here(),
             Action::CopyPath => self.copy_path(),
+            Action::InspectValue => self.inspect_value(),
             Action::PrevMessage => self.step_message(-1),
             Action::NextMessage => self.step_message(1),
             Action::SearchNext => self.with_viewer(|v| {
@@ -176,7 +195,10 @@ impl App {
             | Action::DialogNextEnv
             | Action::DialogBrowse
             | Action::DialogTest
-            | Action::DialogSignIn => {}
+            | Action::DialogSignIn
+            // The palette history keys are the palette's own keys.
+            | Action::PaletteHistoryPrev
+            | Action::PaletteHistoryNext => {}
         }
     }
 
@@ -427,8 +449,7 @@ impl App {
         if self.tabs.is_empty() {
             return;
         }
-        self.active = crate::list::cycle(self.active, dir, self.tabs.len());
-        self.session_dirty = true;
+        self.set_active(crate::list::cycle(self.active, dir, self.tabs.len()));
     }
 
     pub fn new_tab(&mut self, req: Request) {
@@ -460,7 +481,7 @@ impl App {
             tab.set_saved(Some(tab.model.clone()));
         }
         self.tabs.push(tab);
-        self.active = self.tabs.len() - 1;
+        self.set_active(self.tabs.len() - 1);
         self.focus = self.top_bar_focus();
         self.session_dirty = true;
     }
@@ -473,7 +494,7 @@ impl App {
             .iter()
             .position(|t| t.path.as_deref() == Some(rel))
         {
-            self.active = i;
+            self.set_active(i);
             self.focus = Self::open_focus(self.tabs[i].ed.kind);
             return;
         }
@@ -491,7 +512,7 @@ impl App {
                 tab.refresh_model();
                 let kind = tab.ed.kind;
                 self.tabs.push(tab);
-                self.active = self.tabs.len() - 1;
+                self.set_active(self.tabs.len() - 1);
                 self.focus = Self::open_focus(kind);
                 self.session_dirty = true;
             }
@@ -510,13 +531,12 @@ impl App {
             } else {
                 "a request in flight"
             };
-            self.overlay = Some(Overlay::Confirm(Confirm {
-                title: "Still running".into(),
-                message: format!("\"{name}\" has {what}. Close the tab anyway?"),
-                buttons: vec!["Close".into(), "Cancel".into()],
-                sel: 0,
-                action: ConfirmAction::CloseTabRunning(id),
-            }));
+            self.overlay = Some(Overlay::Confirm(Confirm::new(
+                "Still running",
+                format!("\"{name}\" has {what}. Close the tab anyway?"),
+                vec!["Close".into(), "Cancel".into()],
+                ConfirmAction::CloseTabRunning(id),
+            )));
             return;
         }
         if t.dirty() && !force {
@@ -535,6 +555,9 @@ impl App {
             // With no tab left, the tree is the only place for focus: show it.
             self.layout.sidebar_visible = true;
             self.focus = Focus::Sidebar;
+        } else {
+            // The tab that takes its place is a visit.
+            self.set_active(self.active);
         }
         self.session_dirty = true;
     }
@@ -564,79 +587,97 @@ impl App {
         } else {
             format!("\"{name}\" has unsaved changes.")
         };
-        self.overlay = Some(Overlay::Confirm(Confirm {
-            title: "Unsaved changes".into(),
+        self.overlay = Some(Overlay::Confirm(Confirm::new(
+            "Unsaved changes",
             message,
-            buttons: vec!["Save".into(), "Discard".into(), "Cancel".into()],
-            sel: 0,
-            action: ConfirmAction::CloseTab(id),
-        }));
+            vec!["Save".into(), "Discard".into(), "Cancel".into()],
+            ConfirmAction::CloseTab(id),
+        )));
     }
 
     pub(super) fn request_quit(&mut self) {
-        let dirty = self.tabs.iter().filter(|t| t.dirty()).count();
+        let dirty: Vec<u64> = self
+            .tabs
+            .iter()
+            .filter(|t| t.dirty())
+            .map(|t| t.id)
+            .collect();
         let live = self.tabs.iter().filter(|t| t.running.is_some()).count();
-        if (dirty > 0 || live > 0) && self.project.config.ui.confirm_quit {
-            let mut message = String::new();
-            if dirty > 0 {
-                message.push_str(&format!(
-                    "{} unsaved changes, kept as drafts and restored next time.",
-                    if dirty == 1 {
-                        "1 tab has".to_string()
-                    } else {
-                        format!("{dirty} tabs have")
-                    }
-                ));
-            }
-            if live > 0 {
-                message.push_str(&format!(
-                    " {} a request or session still running.",
-                    if live == 1 {
-                        "1 tab has".to_string()
-                    } else {
-                        format!("{live} tabs have")
-                    }
-                ));
-            }
-            self.overlay = Some(Overlay::Confirm(Confirm {
-                title: "Quit Sendito?".into(),
-                message: format!("{} Quit anyway?", message.trim()),
-                buttons: vec!["Quit".into(), "Cancel".into()],
-                sel: 0,
-                action: ConfirmAction::Quit,
-            }));
-        } else {
+        if !self.project.config.ui.confirm_quit || (dirty.is_empty() && live == 0) {
             self.quit = true;
+        } else if dirty.is_empty() {
+            let tabs = if live == 1 {
+                "1 tab has".to_string()
+            } else {
+                format!("{live} tabs have")
+            };
+            let message = format!("{tabs} a request or session still running. Quit anyway?");
+            self.overlay = Some(Overlay::Confirm(Confirm::new(
+                "Quit Sendito?",
+                message,
+                vec!["Quit".into(), "Cancel".into()],
+                ConfirmAction::Quit,
+            )));
+        } else {
+            // Nothing is lost by default: every row starts on "save".
+            self.overlay = Some(Overlay::DirtyTabs(DirtyTabs {
+                rows: dirty.into_iter().map(|id| (id, TabChoice::Save)).collect(),
+                sel: 0,
+            }));
         }
     }
 
     pub fn save(&mut self) {
         let Some(t) = self.tab() else { return };
-        if t.folder.is_some() {
-            self.save_folder_tab();
-            return;
-        }
-        let Some(path) = t.path.clone() else {
-            let id = t.id;
-            let name = t.name.clone();
-            self.prompt_save_as(id, &name);
-            return;
+        self.save_tab(t.id);
+    }
+
+    /// Saves the tab `id` wherever the focus is: a folder tab writes its
+    /// settings, a request with a file writes the file, and a request without
+    /// one asks for a name (that prompt does the save). Returns whether the
+    /// tab is saved and clean now.
+    pub(super) fn save_tab(&mut self, id: u64) -> bool {
+        let Some(t) = self.tab_by_id(id) else {
+            return false;
         };
-        let model = t.model.clone();
-        match self.project.coll.save(&path, &model) {
-            Ok(_) => {
-                if let Some(t) = self.tab_mut() {
-                    t.set_saved(Some(model));
-                }
-                self.rescan();
-                self.set_status(format!("saved {path}"), StatusKind::Ok);
-                self.session_dirty = true;
+        if t.folder.is_some() {
+            return self.save_folder_tab(id);
+        }
+        let (path, name) = (t.path.clone(), t.name.clone());
+        match path {
+            Some(rel) => self.save_file(id, &rel),
+            None => {
+                self.prompt_save_as(id, &name, false);
+                false
             }
-            Err(e) => self.set_status(format!("save failed: {e}"), StatusKind::Error),
         }
     }
 
-    pub(super) fn prompt_save_as(&mut self, tab: u64, name: &str) {
+    /// Writes the request of the tab `id` to the file `rel`. Returns false
+    /// when the write fails (the status line says why).
+    fn save_file(&mut self, id: u64, rel: &str) -> bool {
+        let Some(model) = self.tab_by_id(id).map(|t| t.model.clone()) else {
+            return false;
+        };
+        match self.project.coll.save(rel, &model) {
+            Ok(_) => {
+                if let Some(t) = self.tab_by_id(id) {
+                    t.set_saved(Some(model));
+                }
+                self.rescan();
+                self.refresh_stamps();
+                self.set_status(format!("saved {rel}"), StatusKind::Ok);
+                self.session_dirty = true;
+                true
+            }
+            Err(e) => {
+                self.set_status(format!("save failed: {e}"), StatusKind::Error);
+                false
+            }
+        }
+    }
+
+    pub(super) fn prompt_save_as(&mut self, tab: u64, name: &str, closing: bool) {
         let folders = self.tree.all_folders();
         // A request that has a file is saved next to it; a new one goes to the
         // collection root unless the user picks a folder (the tree's selection
@@ -668,11 +709,76 @@ impl App {
             "Name",
             input,
             vec![("In folder".into(), labels, idx)],
-            PromptAction::SaveAs { tab },
+            PromptAction::SaveAs { tab, closing },
         )));
     }
 
+    /// Starts a quit with the choices of the "Close tabs?" dialog.
+    pub(super) fn close_dirty_tabs(&mut self, rows: Vec<(u64, TabChoice)>) {
+        self.closing = Some(Closing { rows, done: 0 });
+        self.step_closing();
+    }
+
+    /// Continues a quit in progress: saves the rows marked "save", then quits.
+    /// A tab without a file opens the "Save request" prompt and the quit
+    /// waits for it. A save that fails stops here: the app stays open and the
+    /// status line says why.
+    pub(super) fn step_closing(&mut self) {
+        let Some(mut c) = self.closing.take() else {
+            return;
+        };
+        while let Some(&(id, choice)) = c.rows.get(c.done) {
+            c.done += 1;
+            if choice == TabChoice::Discard {
+                continue;
+            }
+            let Some(t) = self.tab_by_id(id) else {
+                continue;
+            };
+            let (path, name, folder) = (t.path.clone(), t.name.clone(), t.folder.is_some());
+            if let Some(rel) = path {
+                if !self.save_file(id, &rel) {
+                    return;
+                }
+            } else if folder {
+                if !self.save_folder_tab(id) {
+                    return;
+                }
+            } else {
+                self.closing = Some(c);
+                self.prompt_save_as(id, &name, true);
+                return;
+            }
+        }
+        self.finish_quit(&c.rows);
+    }
+
+    /// Ends a quit in progress: the rows marked "discard" leave the app
+    /// before the session is written, so their drafts are not restored.
+    fn finish_quit(&mut self, rows: &[(u64, TabChoice)]) {
+        let discarded: Vec<u64> = rows
+            .iter()
+            .filter(|(_, c)| *c == TabChoice::Discard)
+            .map(|(id, _)| *id)
+            .collect();
+        let active_id = self.tab().map(|t| t.id);
+        for t in &mut self.tabs {
+            if discarded.contains(&t.id)
+                && let Some(r) = t.running.take()
+            {
+                r.task.abort();
+            }
+        }
+        self.tabs.retain(|t| !discarded.contains(&t.id));
+        self.active = active_id
+            .and_then(|id| self.tabs.iter().position(|t| t.id == id))
+            .unwrap_or(self.active.min(self.tabs.len().saturating_sub(1)));
+        self.session_dirty = true;
+        self.quit = true;
+    }
+
     pub fn rescan(&mut self) {
+        self.reset_search();
         match self.project.coll.scan() {
             Ok(root) => {
                 self.tree.set_root(root);

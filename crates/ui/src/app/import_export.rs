@@ -1,6 +1,7 @@
 //! Import, export and response body actions.
 
 use super::*;
+use base64::Engine as _;
 
 impl App {
     pub fn open_import(&mut self, prefill: &str) {
@@ -147,27 +148,48 @@ impl App {
             self.import_curl(t);
             return Ok(());
         }
-        let (format, result) = if t.starts_with('{') {
-            sendito_import::import_json(t)?
+        let (format, result, spec) = if t.starts_with('{') {
+            let (f, r) = sendito_import::import_json(t)?;
+            (f, r, None)
         } else {
-            sendito_import::import_path(&self.import_path(t))?
+            let p = self.import_path(t);
+            let (f, r) = sendito_import::import_path(&p)?;
+            (f, r, Some(p))
         };
-        let rep = sendito_import::write(&result, &self.project.coll, Some(&self.project.envs), "")
-            .map_err(|e| e.to_string())?;
+        let rep = sendito_import::write(
+            &result,
+            &self.project.coll,
+            Some(&self.project.envs),
+            "",
+            spec.as_deref(),
+        )
+        .map_err(|e| e.to_string())?;
         self.overlay = None;
         self.rescan();
+        self.refresh_stamps();
         self.tree.select_rel(&rep.folder);
         self.refresh_names();
         let here = self.project.name.clone();
-        let mut text = format!(
-            "{} collection \"{}\" imported as the folder {}/ in this collection ({here}).\n\n  requests:  {}\n  folders:   {}\n  variables: {} (collection variables)\n",
-            format.label(),
-            result.root.name,
-            rep.folder,
-            rep.requests,
-            rep.folders,
-            rep.variables
-        );
+        let mut text = if rep.folder.is_empty() {
+            format!(
+                "{} collection \"{}\" updated in this collection ({here}).\n\n  requests:  {}\n  folders:   {}\n  variables: {} (collection variables)\n",
+                format.label(),
+                result.root.name,
+                rep.requests,
+                rep.folders,
+                rep.variables
+            )
+        } else {
+            format!(
+                "{} collection \"{}\" imported as the folder {}/ in this collection ({here}).\n\n  requests:  {}\n  folders:   {}\n  variables: {} (collection variables)\n",
+                format.label(),
+                result.root.name,
+                rep.folder,
+                rep.requests,
+                rep.folders,
+                rep.variables
+            )
+        };
         if rep.environments > 0 {
             text.push_str(&format!("  environments: {}\n", rep.environments));
         }
@@ -180,6 +202,24 @@ impl App {
             text.push_str(&format!(
                 "  environment {original:?} imported as {renamed:?}\n"
             ));
+        }
+        if !rep.updated.is_empty() {
+            text.push_str(&format!(
+                "\nUpdated ({}) — the spec changed the generated fields; your edits stay:\n\n",
+                rep.updated.len()
+            ));
+            for name in &rep.updated {
+                text.push_str(&format!("• {name}\n"));
+            }
+        }
+        if !rep.needs_action.is_empty() {
+            text.push_str(&format!(
+                "\nNeeds action ({}) — the spec no longer has them; keep or delete by hand:\n\n",
+                rep.needs_action.len()
+            ));
+            for line in &rep.needs_action {
+                text.push_str(&format!("• {line}\n"));
+            }
         }
         if result.skipped.is_empty()
             && rep.variable_conflicts.is_empty()
@@ -239,16 +279,28 @@ impl App {
         self.show_report(&format!("{} import", format.label()), &text);
         let notes = result.skipped.len();
         if let Some(Overlay::Report(r)) = &mut self.overlay {
-            r.close_status = Some(format!(
-                "imported {} requests into {}/{}",
-                rep.requests,
-                rep.folder,
-                if notes == 0 {
-                    String::new()
-                } else {
-                    format!(" · {notes} entries to review (:report shows them again)")
-                }
-            ));
+            r.close_status = Some(if rep.folder.is_empty() {
+                format!(
+                    "updated {} requests{}",
+                    rep.updated.len(),
+                    if notes == 0 {
+                        String::new()
+                    } else {
+                        format!(" · {notes} entries to review (:report shows them again)")
+                    }
+                )
+            } else {
+                format!(
+                    "imported {} requests into {}/{}",
+                    rep.requests,
+                    rep.folder,
+                    if notes == 0 {
+                        String::new()
+                    } else {
+                        format!(" · {notes} entries to review (:report shows them again)")
+                    }
+                )
+            });
         }
         Ok(())
     }
@@ -258,6 +310,8 @@ impl App {
         self.overlay = Some(Overlay::Report(Report {
             title: title.into(),
             viewer: Viewer::new(Doc::text(text)),
+            value_preview: false,
+            path: None,
             copy_text: text.to_string(),
             copied: false,
             close_status: None,
@@ -338,6 +392,8 @@ impl App {
             viewer: Viewer::new(Doc::text(&format!(
                 "{text}\n\n── notes (not part of the {what}) ──\n{warning}{notes}\n"
             ))),
+            value_preview: false,
+            path: None,
             copy_text: text,
             copied: true,
             close_status: Some(format!("the {what} was sent to the terminal clipboard")),
@@ -372,6 +428,13 @@ impl App {
     }
 
     pub fn export_curl(&mut self, include_secrets: bool) {
+        if self.focus == Focus::Sidebar
+            && self.sidebar_mode == SidebarMode::Tree
+            && !self.tree.marked.is_empty()
+        {
+            self.bulk_export_curl(include_secrets);
+            return;
+        }
         let sse = self.tab().is_some_and(|t| t.ed.kind == Kind::Sse);
         let Some((_, h, scope, warning)) = self.export_input(include_secrets, "curl") else {
             return;
@@ -398,6 +461,65 @@ impl App {
         };
         let notes = flags + &Self::clipboard_note(include_secrets, ":curl!");
         self.copy_export("Copy as curl", "curl command", cmd, notes, &warning);
+    }
+
+    /// Copies the marked requests as curl commands, separated by a blank line.
+    fn bulk_export_curl(&mut self, include_secrets: bool) {
+        let marked = self.tree.marked.clone();
+        let rels: Vec<String> = self
+            .tree
+            .root
+            .all_requests()
+            .into_iter()
+            .filter(|r| {
+                marked.contains(&r.rel)
+                    || marked.iter().any(|m| r.rel.starts_with(&format!("{m}/")))
+            })
+            .map(|r| r.rel.clone())
+            .collect();
+        let (scope, warning) = self.export_scope(include_secrets);
+        let mut parts = Vec::new();
+        let mut skipped = 0usize;
+        for rel in &rels {
+            let Ok(model) = self.project.coll.load(rel) else {
+                skipped += 1;
+                continue;
+            };
+            let chain = runner::folder_chain(&self.project.root, Some(rel)).unwrap_or_default();
+            let mut sc = scope.clone();
+            let effective = runner::with_folders(&model, &chain, &mut sc);
+            let is_sse = matches!(effective, Request::Sse(_));
+            let Some(h) = sendito_import::http_export_request(&effective, &sc) else {
+                skipped += 1;
+                continue;
+            };
+            let mut cmd =
+                sendito_import::curl::export(&h, &sc, include_secrets, &self.project.root);
+            if is_sse {
+                cmd = cmd.replacen("curl", "curl -N", 1);
+            }
+            parts.push(cmd);
+        }
+        if parts.is_empty() {
+            self.set_status(
+                "no HTTP requests in the marked items to copy as curl",
+                StatusKind::Warn,
+            );
+            return;
+        }
+        let text = parts.join("\n\n");
+        self.clipboard.set(text, false);
+        self.tree.clear_marks();
+        let mut msg = format!("{} request(s) copied as curl", parts.len());
+        if skipped > 0 {
+            msg.push_str(&format!("; {skipped} skipped (not HTTP)"));
+        }
+        if !warning.is_empty() {
+            msg.push_str("; some secrets did not load");
+            self.set_status(msg, StatusKind::Warn);
+        } else {
+            self.set_status(msg, StatusKind::Ok);
+        }
     }
 
     /// Copies the active request as an .http file (JetBrains HTTP client /
@@ -469,14 +591,7 @@ impl App {
 
     /// The text of the response tab on screen, in its view (pretty or raw).
     pub(super) fn shown_response_text(&self) -> Option<String> {
-        let t = self.tab()?;
-        let r = t.response.as_ref()?;
-        let v = match t.resp_tab {
-            0 => &r.body,
-            1 => &r.headers,
-            2 => &r.timing,
-            _ => &r.messages,
-        };
+        let v = self.shown_viewer()?;
         Some(match v.mode {
             ViewMode::Pretty if v.doc.pretty.is_some() => v
                 .doc
@@ -488,7 +603,30 @@ impl App {
         })
     }
 
+    /// The selected text of the shown response tab, if any.
+    pub(super) fn shown_selection_text(&self) -> Option<String> {
+        self.shown_viewer()?.selection_text()
+    }
+
+    /// The number of characters the selection of the shown response tab
+    /// holds; `None` without a selection.
+    pub(crate) fn shown_selection_chars(&self) -> Option<usize> {
+        self.shown_viewer()?.selection_chars()
+    }
+
+    fn shown_viewer(&self) -> Option<&Viewer> {
+        let t = self.tab()?;
+        Some(t.response.as_ref()?.viewer(t.resp_tab))
+    }
+
     pub(super) fn copy_body(&mut self) {
+        // The selection, when there is one, is what y copies.
+        if let Some(text) = self.shown_selection_text() {
+            let n = text.chars().count();
+            self.clipboard.set(text, false);
+            self.set_status(format!("copied {n} characters"), StatusKind::Ok);
+            return;
+        }
         let Some(text) = self.shown_response_text() else {
             return;
         };
@@ -553,6 +691,88 @@ impl App {
         let moved = t.response.as_mut().is_some_and(|r| r.select_message(step));
         if !moved {
             self.set_status("no other message", StatusKind::Info);
+        }
+    }
+
+    pub(super) fn inspect_value(&mut self) {
+        let Some((title, value, json, path)) = self.tab_mut().and_then(|t| {
+            let tab = t.resp_tab;
+            if tab > 1 {
+                return None;
+            }
+            let viewer = t.response.as_mut()?.viewer_mut(tab);
+            let (title, value) = viewer.value_at(viewer.cursor, tab == 1)?;
+            let json = viewer.mode == ViewMode::Pretty && viewer.doc.is_json();
+            // The path of the value in the parent body; `None` for plain text.
+            let path = if json { viewer.json_path() } else { None };
+            Some((title, value, json, path))
+        }) else {
+            self.set_status("no response value at the cursor", StatusKind::Info);
+            return;
+        };
+        let doc = if json {
+            let raw = serde_json::from_str::<serde_json::Value>(&value)
+                .and_then(|v| serde_json::to_vec(&v))
+                .unwrap_or_else(|_| value.as_bytes().to_vec());
+            Doc::from_bytes(raw, Some("application/json"))
+        } else {
+            Doc::text(&value)
+        };
+        let copy_text = if json {
+            String::from_utf8_lossy(doc.bytes()).into_owned()
+        } else {
+            value
+        };
+        self.overlay = Some(Overlay::Report(Report {
+            title,
+            viewer: Viewer::new(doc),
+            value_preview: true,
+            path,
+            copy_text,
+            copied: false,
+            close_status: None,
+        }));
+    }
+
+    /// Opens the "Copy as" picker; the value window parks behind it and
+    /// comes back when the picker closes.
+    pub(super) fn open_copy_as(&mut self, r: Report) {
+        let mut items = vec![("Value", "the text that y copies")];
+        if r.path.is_some() {
+            items.push(("jq path", "the jq path of the value"));
+            items.push(("JSON Pointer", "the RFC 6901 pointer of the value"));
+        }
+        items.push(("JSON string", "the text as a JSON string literal"));
+        items.push(("Base64", "the text in base64"));
+        let (labels, details): (Vec<String>, Vec<String>) = items
+            .into_iter()
+            .map(|(l, d)| (l.to_string(), d.to_string()))
+            .unzip();
+        self.parked_report = Some(r);
+        self.overlay = Some(Overlay::Picker(Picker::new(
+            "Copy as",
+            labels,
+            details,
+            PickAction::CopyAs,
+            Some(0),
+        )));
+    }
+
+    /// The text of a "Copy as" item: `None` when the item needs a JSON path
+    /// and the value has none.
+    pub(super) fn copy_as_text(r: &Report, item: &str) -> Option<String> {
+        match item {
+            "Value" => Some(r.copy_text.clone()),
+            "jq path" => r.path.clone(),
+            "JSON Pointer" => r
+                .path
+                .as_deref()
+                .and_then(sendito_pipeline::doc::json_pointer),
+            "JSON string" => json_string_literal(&r.copy_text),
+            "Base64" => {
+                Some(base64::engine::general_purpose::STANDARD.encode(r.copy_text.as_bytes()))
+            }
+            _ => None,
         }
     }
 
@@ -646,5 +866,78 @@ pub(crate) fn complete_path(
             let longer: String = first.chars().take(common).collect();
             (longer.len() > prefix.len()).then(|| format!("{dir}{longer}"))
         }
+    }
+}
+
+/// The copy text as a JSON string literal. A JSON string value keeps its
+/// own literal with escapes; other JSON values and plain text are quoted
+/// as they are.
+fn json_string_literal(text: &str) -> Option<String> {
+    match serde_json::from_str::<serde_json::Value>(text) {
+        Ok(serde_json::Value::String(s)) => serde_json::to_string(&s).ok(),
+        _ => serde_json::to_string(text).ok(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::App;
+
+    fn report(copy_text: &str, path: Option<&str>) -> Report {
+        Report {
+            title: "test".into(),
+            viewer: Viewer::new(Doc::text(copy_text)),
+            value_preview: true,
+            path: path.map(str::to_string),
+            copy_text: copy_text.to_string(),
+            copied: false,
+            close_status: None,
+        }
+    }
+
+    #[test]
+    fn copy_as_builds_each_format() {
+        let r = report("\"a\\\"b\"", Some(".data[0].k"));
+        assert_eq!(App::copy_as_text(&r, "Value"), Some("\"a\\\"b\"".into()));
+        assert_eq!(App::copy_as_text(&r, "jq path"), Some(".data[0].k".into()));
+        assert_eq!(
+            App::copy_as_text(&r, "JSON Pointer"),
+            Some("/data/0/k".into())
+        );
+        // The string value keeps its literal.
+        assert_eq!(
+            App::copy_as_text(&r, "JSON string"),
+            Some("\"a\\\"b\"".into())
+        );
+        assert_eq!(App::copy_as_text(&r, "Base64"), Some("ImFcImIi".into()));
+
+        let plain = report("hi", None);
+        assert_eq!(App::copy_as_text(&plain, "jq path"), None);
+        assert_eq!(App::copy_as_text(&plain, "JSON Pointer"), None);
+        assert_eq!(
+            App::copy_as_text(&plain, "JSON string"),
+            Some("\"hi\"".into())
+        );
+        assert_eq!(App::copy_as_text(&plain, "Base64"), Some("aGk=".into()));
+
+        let num = report("42", Some("."));
+        // Another JSON value is quoted as it is.
+        assert_eq!(
+            App::copy_as_text(&num, "JSON string"),
+            Some("\"42\"".into())
+        );
+        assert_eq!(App::copy_as_text(&num, "JSON Pointer"), Some(String::new()));
+    }
+
+    #[test]
+    fn json_string_quotes_text_and_keeps_string_literals() {
+        assert_eq!(json_string_literal("\"a\\\"b\""), Some("\"a\\\"b\"".into()));
+        assert_eq!(json_string_literal("42"), Some("\"42\"".into()));
+        assert_eq!(json_string_literal("hi"), Some("\"hi\"".into()));
+        assert_eq!(
+            json_string_literal("{\"a\": 1}"),
+            Some("\"{\\\"a\\\": 1}\"".into())
+        );
     }
 }

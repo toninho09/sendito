@@ -7,7 +7,7 @@ use crate::tab::Stored;
 
 impl App {
     /// The saved HTTP request of the active tab, or why there is none.
-    fn example_request(&self) -> Result<String, String> {
+    pub(super) fn example_request(&self) -> Result<String, String> {
         let t = self.tab().ok_or("open a request first")?;
         if t.ed.kind != Kind::Http || t.folder.is_some() {
             return Err("examples are for HTTP requests".into());

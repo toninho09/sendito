@@ -92,6 +92,33 @@ pub(crate) fn locate(request: &Path) -> Result<(PathBuf, String), String> {
     Err(format!("request {} not found", request.display()))
 }
 
+/// True when the environment file marks itself production.
+pub(crate) fn env_production(project: &Project, env: &Option<String>) -> bool {
+    env.as_deref()
+        .is_some_and(|e| project.envs.is_production(e))
+}
+
+/// The refusal for a mutating HTTP request on a production environment.
+pub(crate) fn production_refusal(
+    project: &Project,
+    env: &Option<String>,
+    req: &Request,
+    rel: &str,
+    allow_production: bool,
+) -> Option<String> {
+    if allow_production || !env_production(project, env) {
+        return None;
+    }
+    if !sendito_core::fingerprint::needs_production_confirmation(req) {
+        return None;
+    }
+    Some(format!(
+        "{rel}: {} mutates environment \"{}\" marked production; pass --allow-production",
+        req.badge(),
+        env.as_deref().unwrap_or("")
+    ))
+}
+
 pub(crate) fn check_env(project: &Project, env: &Option<String>) -> Result<(), (String, u8)> {
     if let Some(e) = env
         && !project.envs.list().contains(e)
@@ -218,8 +245,13 @@ pub(crate) fn ctx_for(
     );
     if no_history {
         ctx.history = None;
+        ctx.profile = None;
     }
     ctx.cookie_jar &= !no_cookies;
+    let production = env
+        .as_deref()
+        .is_some_and(|e| project.envs.is_production(e));
+    ctx.set_production(production, "run");
     RunCtx {
         env: env.clone(),
         schemas,

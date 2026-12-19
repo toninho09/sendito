@@ -339,7 +339,7 @@ pub async fn exec_mqtt(
         size,
         error.clone(),
     );
-    write_history(ctx, &entry, None).await;
+    write_history(ctx, &template, &entry, None).await;
     let _ = updates
         .send(MqttUpdate::Done {
             messages,

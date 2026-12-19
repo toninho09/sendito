@@ -1,0 +1,13 @@
+model: http_request
+id: req_create
+folder_id: fld_users
+name: Create user
+method: POST
+url: "${[ base_url ]}/users"
+sort_priority: 2
+body_type: application/json
+body:
+  text: '{"name": "Ada"}'
+authentication_type: bearer
+authentication:
+  token: t0k3n

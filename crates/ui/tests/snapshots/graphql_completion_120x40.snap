@@ -19,7 +19,7 @@ expression: screen
 │                                                                                        │
 │                                                                                        │
 ╰─ Users › create user ──────────────────────────────────────────────────── Ln 2, Col 8 ─╯
-╭─ Body  Headers  Timing  Results ───────────────────────────────────────────────────────╮
+╭─ Body  Headers  Timing  Results  Diff ─────────────────────────────────────────────────╮
 │                                                                                        │
 │                                                                                        │
 │                                                                                        │

@@ -28,6 +28,19 @@ impl App {
             self.overlay = Some(Overlay::Env(e));
             return;
         }
+        if matches!(self.overlay, Some(Overlay::ThemeEditor(_)))
+            && let Some(Overlay::ThemeEditor(mut e)) = self.overlay.take()
+        {
+            if e.editing_name {
+                e.name.insert_str(s);
+                e.error = None;
+            } else {
+                e.color.insert_str(s);
+                self.read_theme_color(&mut e);
+            }
+            self.overlay = Some(Overlay::ThemeEditor(e));
+            return;
+        }
         if let Some(ov) = &mut self.overlay {
             match ov {
                 Overlay::Import(i) => i.input.insert_str(s),
@@ -60,9 +73,14 @@ impl App {
         }
         match self.focus {
             Focus::Filter => {
-                self.filter.insert_str(s);
-                let f = self.filter.text();
-                self.tree.set_filter(&f);
+                if self.sidebar_mode == SidebarMode::History {
+                    self.history_filter.insert_str(s);
+                    self.reset_history_selection();
+                } else {
+                    self.filter.insert_str(s);
+                    let f = self.filter.text();
+                    self.tree.set_filter(&f);
+                }
             }
             Focus::Bar(_) | Focus::ReqBody => {
                 if let Some(e) = self.focused_text() {
@@ -80,6 +98,7 @@ impl App {
     pub(super) fn changed(&mut self) {
         if let Some(t) = self.tab_mut() {
             t.refresh_model();
+            t.diag_due = Some(Instant::now() + Duration::from_millis(300));
         }
         // An edit makes "created …" / "saved …" stale.
         self.clear_transient_status();
@@ -173,9 +192,26 @@ impl App {
         // A confirmation or note lasts until the next key press; warnings and
         // errors stay until replaced.
         self.clear_transient_status();
+        // The menu of the right button reads ↑↓, Enter and Esc; any other key
+        // closes it and goes on.
+        if self.menu_key(key) {
+            return;
+        }
         if self.overlay.is_some() {
             self.complete = None;
             self.overlay_key(key);
+            return;
+        }
+        // A snippet field takes Tab and Shift+Tab before the global
+        // FocusNext/FocusPrev keys and before the completion popup.
+        if self.pending.is_empty()
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            && matches!(key.code, KeyCode::Tab | KeyCode::BackTab)
+            && self.focused_text().is_some_and(|e| e.snippet_active())
+        {
+            self.forward_to_widget(key);
             return;
         }
         // The popup sees its own keys (and Enter/Tab acceptance) before the
@@ -263,7 +299,24 @@ impl App {
         match self.focus {
             Focus::Sidebar => self.sidebar_key(key),
             Focus::Filter => {
-                let out = self.filter.handle_key(&key, false, &mut self.clipboard);
+                let in_history = self.sidebar_mode == SidebarMode::History;
+                let editor = if in_history {
+                    &mut self.history_filter
+                } else {
+                    &mut self.filter
+                };
+                let out = editor.handle_key(&key, false, &mut self.clipboard);
+                if in_history {
+                    if out == Outcome::Leave {
+                        self.history_filter.set_text("");
+                    }
+                    self.reset_history_selection();
+                    if matches!(out, Outcome::Submit | Outcome::Leave) || key.code == KeyCode::Down
+                    {
+                        self.focus = Focus::Sidebar;
+                    }
+                    return;
+                }
                 match out {
                     Outcome::Changed => {
                         let f = self.filter.text();

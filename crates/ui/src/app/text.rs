@@ -5,9 +5,10 @@ use super::*;
 /// What confirming a prompt does, for its button and the hint row.
 pub fn prompt_verb(a: &PromptAction) -> &'static str {
     match a {
-        PromptAction::SaveAs { .. } | PromptAction::SaveHistory(_) | PromptAction::SaveBody => {
-            "save"
-        }
+        PromptAction::SaveAs { .. }
+        | PromptAction::SaveHistory(_)
+        | PromptAction::SaveBody
+        | PromptAction::SaveSnippet { .. } => "save",
         PromptAction::NewFolder { .. } | PromptAction::NewRequest { .. } | PromptAction::NewEnv => {
             "create"
         }
@@ -48,7 +49,7 @@ pub fn display_path(path: &Path, home: Option<&Path>) -> String {
 }
 
 pub(super) fn ms(d: Option<Duration>) -> String {
-    d.map(|d| format!("{:.1} ms", d.as_secs_f64() * 1000.0))
+    d.map(crate::units::duration_text)
         .unwrap_or_else(|| "—".into())
 }
 

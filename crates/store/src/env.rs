@@ -68,6 +68,9 @@ pub struct EnvFile {
     /// The color theme the app shows while this environment is active;
     /// `None` keeps the `[ui] theme` of the config.
     pub theme: Option<String>,
+    /// Marks this environment as production. Mutating HTTP requests ask for
+    /// confirmation and every send is written to the audit log.
+    pub production: bool,
     pub vars: Vec<EnvVar>,
 }
 
@@ -77,6 +80,7 @@ impl EnvFile {
             name: name.into(),
             dotenv: None,
             theme: None,
+            production: false,
             vars: Vec::new(),
         }
     }
@@ -102,9 +106,9 @@ pub fn parse_env(name: &str, text: &str) -> std::result::Result<EnvFile, String>
     let t: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
     let mut env = EnvFile::new(name);
     for k in t.keys() {
-        if !matches!(k.as_str(), "variables" | "dotenv" | "theme") {
+        if !matches!(k.as_str(), "variables" | "dotenv" | "theme" | "production") {
             return Err(format!(
-                "unknown key {k:?} (expected `dotenv`, `theme` or [variables])"
+                "unknown key {k:?} (expected `production`, `dotenv`, `theme` or [variables])"
             ));
         }
     }
@@ -118,6 +122,16 @@ pub fn parse_env(name: &str, text: &str) -> std::result::Result<EnvFile, String>
             .as_str()
             .ok_or_else(|| "`theme` must be a string (a theme name)".to_string())?;
         env.theme = Some(v.trim().to_string()).filter(|s| !s.is_empty());
+    }
+    if let Some(v) = t.get("production") {
+        if name == COLLECTION_ENV {
+            return Err(
+                "`production` belongs in an environment file, not in collection.toml".to_string(),
+            );
+        }
+        env.production = v
+            .as_bool()
+            .ok_or_else(|| "`production` must be true or false".to_string())?;
     }
     if let Some(p) = t.get("dotenv") {
         let p = p
@@ -173,6 +187,9 @@ pub fn parse_env(name: &str, text: &str) -> std::result::Result<EnvFile, String>
 
 pub fn env_to_toml(env: &EnvFile) -> String {
     let mut w = Writer::new();
+    if env.production {
+        w.raw_line("production = true");
+    }
     if let Some(p) = &env.dotenv {
         w.str("dotenv", p);
     }
@@ -347,6 +364,18 @@ impl Envs {
                 Ok(EnvFile::new(name))
             }
             Err(e) => Err(StoreError::io(&p, e)),
+        }
+    }
+
+    /// True when `name` is marked production. An environment file that cannot
+    /// be read counts as production; collection variables never do.
+    pub fn is_production(&self, name: &str) -> bool {
+        if name == COLLECTION_ENV {
+            return false;
+        }
+        match self.load(name) {
+            Ok(env) => env.production,
+            Err(_) => true,
         }
     }
 
@@ -672,6 +701,7 @@ mod tests {
                 name: "dev".into(),
                 dotenv: None,
                 theme: None,
+                production: false,
                 vars: env.vars.clone(),
             }
         );
@@ -1004,5 +1034,40 @@ mod os_keychain {
         assert_eq!(k.get(&account).unwrap().as_deref(), Some("value-1"));
         k.delete(&account).unwrap();
         assert_eq!(k.get(&account).unwrap(), None);
+    }
+    #[test]
+    fn production_flag_roundtrips_and_is_refused_in_collection() {
+        let env = parse_env("prod", "production = true\n[variables]\na = \"b\"\n").unwrap();
+        assert!(env.production);
+        let text = env_to_toml(&env);
+        assert!(text.contains("production = true"));
+        assert!(parse_env("prod", &text).unwrap().production);
+        assert!(parse_env(COLLECTION_ENV, "production = true\n").is_err());
+        assert!(parse_env("prod", "production = \"yes\"\n").is_err());
+    }
+
+    #[test]
+    fn a_malformed_environment_counts_as_production() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".sendito/environments")).unwrap();
+        std::fs::write(
+            dir.path().join(".sendito/environments/prod.toml"),
+            "production = true\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join(".sendito/environments/bad.toml"),
+            "production = [\n",
+        )
+        .unwrap();
+        let envs = Envs::new(
+            dir.path(),
+            "c",
+            std::sync::Arc::new(MemoryKeychain::default()),
+        );
+        assert!(envs.is_production("prod"));
+        assert!(envs.is_production("bad"));
+        assert!(envs.is_production("missing"));
+        assert!(!envs.is_production(COLLECTION_ENV));
     }
 }

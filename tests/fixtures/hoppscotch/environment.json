@@ -1,0 +1,8 @@
+{
+  "v": 2,
+  "name": "hopp-env",
+  "variables": [
+    { "key": "base_url", "initialValue": "http://localhost:3000", "currentValue": "", "secret": false },
+    { "key": "token", "initialValue": "", "currentValue": "", "secret": true }
+  ]
+}

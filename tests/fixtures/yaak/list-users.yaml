@@ -1,0 +1,16 @@
+model: http_request
+id: req_list
+folder_id: fld_users
+name: List users
+method: GET
+url: "${[ base_url ]}/users"
+sort_priority: 1
+url_parameters:
+  - name: page
+    value: "1"
+  - name: ":id"
+    value: "7"
+headers:
+  - name: X-Debug
+    value: "1"
+    enabled: false

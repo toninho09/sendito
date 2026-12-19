@@ -230,6 +230,7 @@ fn ctx_of(name: &str) -> Option<Ctx> {
         "table" => Ctx::Table,
         "response" => Ctx::Response,
         "query" => Ctx::Query,
+        "palette" => Ctx::Palette,
         "dialog" => Ctx::Dialog,
         _ => return None,
     })
@@ -253,6 +254,7 @@ fn ctx_intro(ctx: Ctx) -> &'static str {
         Ctx::Table => "These keys work in the tables: Params, Headers, Form and the dialog tables.",
         Ctx::Response => "These keys work when the response body has the focus.",
         Ctx::Query => "These keys work in the search or jq bar above the response body.",
+        Ctx::Palette => "These keys work while the command palette is open.",
         Ctx::Dialog => "These keys work in the dialogs that edit or ask for values.",
     }
 }
@@ -581,6 +583,30 @@ of the collection and in lua/ next to the global config.toml (~/.config/sendito/
 In scripts the same functions are globals. The value is a secret when an
 argument is a secret or the function read a secret. An unknown function
 leaves the placeholder unresolved.";
+
+/// CLI help: a section by topic, or the list of section names.
+pub fn cli_help(topic: Option<&str>) -> Result<String, String> {
+    let sections = help_sections(&Keymap::defaults(), false);
+    match topic.map(str::trim).filter(|t| !t.is_empty()) {
+        None => {
+            let mut out = String::new();
+            let mut group = "";
+            for s in &sections {
+                if s.group != group {
+                    group = s.group;
+                    out.push_str(&format!("{group}:\n"));
+                }
+                out.push_str(&format!("  {}\n", s.name));
+            }
+            Ok(out)
+        }
+        Some(t) => {
+            let i =
+                find_section(&sections, t).ok_or_else(|| format!("no help topic matches {t:?}"))?;
+            Ok(format!("{}\n\n{}\n", sections[i].name, sections[i].text))
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
