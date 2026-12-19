@@ -22,7 +22,7 @@ expression: screen
 │   Close the current tab                                        Ctrl+W c                                    ┃
 │   Next open request tab                                        Ctrl+W n, Ctrl+PageDown                     ┃
 │   Previous open request tab                                    Ctrl+W p, Ctrl+PageUp                       ┃
-│   Go back to the tab you were on before                        Alt+Left                                    ┃
+│   Go back to the tab you were on before                        Alt+Left                                    │
 │   Go forward to the tab you came back from                     Alt+Right                                   │
 │   Pin or unpin the current tab (pinned tabs stay first)        Ctrl+W P                                    │
 │   Focus the pane to the left                                   Ctrl+W h, Ctrl+W Left                       │

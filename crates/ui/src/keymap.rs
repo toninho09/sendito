@@ -160,6 +160,10 @@ actions! {
     UnfoldAll => "unfold_all", "Unfold all blocks";
     ToggleWrap => "toggle_wrap", "Wrap long lines on/off";
     CopyBody => "copy_body", "Copy the response body to the clipboard";
+    SelLeft => "select_left", "Extend the selection one character left";
+    SelRight => "select_right", "Extend the selection one character right";
+    SelUp => "select_up", "Extend the selection one line up";
+    SelDown => "select_down", "Extend the selection one line down";
     SaveBody => "save_body", "Save the response body to a file";
     OpenPager => "open_pager", "Show the response text in $PAGER";
     ScrollLeft => "scroll_left", "Scroll left";
@@ -462,6 +466,10 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (Top, Response, Vim, &["g g", "home"]),
         (Bottom, Response, Conventional, &["end", "ctrl+end"]),
         (Bottom, Response, Vim, &["G", "end"]),
+        (SelLeft, Response, Conventional, &["shift+left"]),
+        (SelRight, Response, Conventional, &["shift+right"]),
+        (SelUp, Response, Conventional, &["shift+up"]),
+        (SelDown, Response, Conventional, &["shift+down"]),
         (ScrollLeft, Response, Conventional, &["left"]),
         (ScrollLeft, Response, Vim, &["h", "left"]),
         (ScrollRight, Response, Conventional, &["right"]),

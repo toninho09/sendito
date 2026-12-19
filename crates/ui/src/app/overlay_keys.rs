@@ -54,7 +54,17 @@ impl App {
 
     pub(super) fn report_key(&mut self, r: &mut Report, key: KeyEvent) -> bool {
         match key.code {
-            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => {
+            // The first Esc clears the selection and stays; the second closes.
+            KeyCode::Esc => {
+                if r.viewer.selection.take().is_some() {
+                    return true;
+                }
+                if let Some(m) = r.close_status.clone() {
+                    self.set_status(m, StatusKind::Ok);
+                }
+                false
+            }
+            KeyCode::Enter | KeyCode::Char('q') => {
                 if let Some(m) = r.close_status.clone() {
                     self.set_status(m, StatusKind::Ok);
                 }
@@ -70,9 +80,31 @@ impl App {
                 true
             }
             KeyCode::Char('y') => {
-                self.clipboard.set(r.copy_text.clone(), false);
+                let text = r
+                    .viewer
+                    .selection_text()
+                    .unwrap_or_else(|| r.copy_text.clone());
+                self.clipboard.set(text, false);
                 r.copied = true;
                 self.set_status("copied (sent to the terminal clipboard)", StatusKind::Ok);
+                true
+            }
+            // Shift+arrow extends the selection; the plain keys clear it
+            // through move_cursor.
+            KeyCode::Up if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                r.viewer.sel_step(0, -1);
+                true
+            }
+            KeyCode::Down if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                r.viewer.sel_step(0, 1);
+                true
+            }
+            KeyCode::Left if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                r.viewer.sel_step(-1, 0);
+                true
+            }
+            KeyCode::Right if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                r.viewer.sel_step(1, 0);
                 true
             }
             KeyCode::Up | KeyCode::Char('k') => {

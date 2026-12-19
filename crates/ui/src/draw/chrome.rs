@@ -348,6 +348,19 @@ pub(super) fn draw_footer(
         segs.push((mode.to_string(), theme.chip(color)));
     }
     let seg_bg = theme.raised();
+    // The selection, when the response pane shows one.
+    if app.focus == Focus::RespBody
+        && let Some(n) = app
+            .tab()
+            .filter(|t| t.resp_tab == 0)
+            .and_then(|t| t.response.as_ref())
+            .and_then(|r| r.body.selection_chars())
+    {
+        segs.push((
+            format!("{n} selected"),
+            seg_bg.patch(theme.fg(theme.accent)),
+        ));
+    }
     // The collection, as an anchor for the fields after it.
     segs.push((
         truncate(&app.project.name, 24),

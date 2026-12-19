@@ -322,6 +322,12 @@ impl App {
     /// kept; the bar closes when that text is empty.
     pub(super) fn query_leave(&mut self) {
         self.focus = Focus::RespBody;
+        // Esc clears the selection before closing the search.
+        let tab = self.tabs.get_mut(self.active);
+        let rt = tab.as_ref().map(|t| t.resp_tab).unwrap_or(0);
+        if let Some(resp) = tab.and_then(|t| t.response.as_mut()) {
+            resp.viewer_mut(rt).selection = None;
+        }
         let Some(resp) = self
             .tabs
             .get_mut(self.active)

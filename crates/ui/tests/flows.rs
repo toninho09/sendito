@@ -6300,3 +6300,89 @@ fn flow_diff_previous_names_both_responses() {
         "{sc}"
     );
 }
+
+#[test]
+fn flow_response_select_and_copy() {
+    let s = servers();
+    let mut h = harness(&s, 120, 32);
+    open(&mut h, "list users");
+    h.key("f5");
+    h.wait_idle(10);
+    h.app.focus = sendito_ui::app::Focus::RespBody;
+    // A drag selects text: the footer counts it and the cells take the
+    // selection style.
+    let r = h.hit_rect(|hit| matches!(hit, sendito_ui::app::Hit::RespView));
+    h.drag((r.x + 6, r.y), (r.x + 26, r.y + 2));
+    let sel = h.app.tabs[h.app.active]
+        .response
+        .as_ref()
+        .and_then(|resp| resp.body.selection_text())
+        .must();
+    assert!(!sel.is_empty(), "the drag selected nothing");
+    assert!(h.screen().contains(" selected"), "{}", h.screen());
+    let cell = &h.term.backend().buffer()[(r.x + 6, r.y + 1)];
+    assert!(
+        cell.modifier.contains(ratatui::style::Modifier::BOLD),
+        "the middle selected row has no selection style"
+    );
+    // y copies the selection, not the whole body.
+    h.key("y");
+    assert_eq!(h.app.clipboard.text, sel);
+    // A plain cursor move clears the selection.
+    h.key("down");
+    let t = &h.app.tabs[h.app.active];
+    assert!(
+        t.response
+            .as_ref()
+            .and_then(|resp| resp.body.selection_text())
+            .is_none()
+    );
+    // Shift+Down starts one again, at the end of the cursor line.
+    h.key("shift+down");
+    let t = &h.app.tabs[h.app.active];
+    assert!(
+        t.response
+            .as_ref()
+            .and_then(|resp| resp.body.selection_text())
+            .is_some()
+    );
+    // Esc in the search bar clears the selection and closes the bar.
+    h.key("/");
+    assert_eq!(h.app.focus, sendito_ui::app::Focus::RespQuery);
+    h.key("esc");
+    assert_eq!(h.app.focus, sendito_ui::app::Focus::RespBody);
+    let t = &h.app.tabs[h.app.active];
+    assert!(
+        t.response
+            .as_ref()
+            .and_then(|resp| resp.body.selection_text())
+            .is_none()
+    );
+    // The value window selects too: Esc clears first, closes second.
+    h.key("home v");
+    assert!(matches!(
+        &h.app.overlay,
+        Some(sendito_ui::overlay::Overlay::Report(_))
+    ));
+    let vr = h.hit_rect(|hit| {
+        matches!(
+            hit,
+            sendito_ui::app::Hit::Overlay(sendito_ui::app::OverlayHit::ReportView)
+        )
+    });
+    h.drag((vr.x + 2, vr.y), (vr.x + 12, vr.y + 1));
+    let vsel = match &h.app.overlay {
+        Some(sendito_ui::overlay::Overlay::Report(rep)) => rep.viewer.selection_text().must(),
+        _ => unreachable!(),
+    };
+    assert!(!vsel.is_empty());
+    h.key("y");
+    assert_eq!(h.app.clipboard.text, vsel);
+    h.key("esc");
+    assert!(matches!(
+        &h.app.overlay,
+        Some(sendito_ui::overlay::Overlay::Report(_))
+    ));
+    h.key("esc");
+    assert!(h.app.overlay.is_none());
+}

@@ -120,6 +120,8 @@ pub(super) fn draw_report(app: &mut App, buf: &mut Buffer, frame: Frame<'_>, rep
     rep.viewer.wrap = true;
     rep.viewer.render(vr, buf, frame.theme, false);
     set_bg_unset(buf, vr, frame.theme);
+    // The text area starts (or drags) a selection, like the response pane.
+    app.hits.push((vr, Hit::Overlay(OverlayHit::ReportView)));
     scrollbar(
         buf,
         r,

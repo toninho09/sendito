@@ -15,6 +15,33 @@ use crate::theme::Theme;
 
 pub use sendito_pipeline::doc::*;
 
+/// A position in the document of the view on screen: a line and a column
+/// in characters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SelPos {
+    pub line: usize,
+    pub col: usize,
+}
+
+/// A text selection: where the drag or the Shift+arrow run started, and
+/// where it points now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Selection {
+    pub anchor: SelPos,
+    pub caret: SelPos,
+}
+
+impl Selection {
+    /// The ends in reading order.
+    pub fn range(&self) -> (SelPos, SelPos) {
+        if (self.caret.line, self.caret.col) < (self.anchor.line, self.anchor.col) {
+            (self.caret, self.anchor)
+        } else {
+            (self.anchor, self.caret)
+        }
+    }
+}
+
 /// Viewer state for one document.
 #[derive(Debug, Clone)]
 pub struct Viewer {
@@ -28,6 +55,8 @@ pub struct Viewer {
     pub folded: BTreeSet<usize>,
     pub search: Option<Search>,
     pub watch_diff: Option<WatchDiff>,
+    /// The text selection in document coordinates of the shown view.
+    pub selection: Option<Selection>,
     /// Visible rows: (doc line, start char within line). `None` = identity.
     rows: Option<Vec<(u32, u32)>>,
     rows_width: u16,
@@ -116,6 +145,7 @@ impl Viewer {
             folded: BTreeSet::new(),
             search: None,
             watch_diff: None,
+            selection: None,
             rows: None,
             rows_width: 0,
             rows_lines: 0,
@@ -168,6 +198,8 @@ impl Viewer {
             self.scroll = 0;
             self.hscroll = 0;
             self.folded.clear();
+            // The coordinates name the text of the old view.
+            self.selection = None;
             self.rows = None;
             self.rows_width = 0;
             if let Some(s) = self.search.take() {
@@ -279,6 +311,8 @@ impl Viewer {
     pub fn move_cursor(&mut self, delta: isize) {
         let max = self.row_count().saturating_sub(1) as isize;
         self.cursor = (self.cursor as isize + delta).clamp(0, max.max(0)) as usize;
+        // A cursor move without Shift drops the selection.
+        self.selection = None;
     }
 
     pub fn page(&mut self, dir: isize) {
@@ -288,10 +322,209 @@ impl Viewer {
 
     pub fn top(&mut self) {
         self.cursor = 0;
+        self.selection = None;
     }
 
     pub fn bottom(&mut self) {
         self.cursor = self.row_count().saturating_sub(1);
+        self.selection = None;
+    }
+
+    /// The length of a doc line in characters.
+    fn line_len(&self, line: usize) -> usize {
+        self.doc.line_ref(self.mode, line).chars().count()
+    }
+
+    /// The doc position of a cell of the viewer area. Reads the same layout
+    /// that `render` draws: gutter, wrap indent, hscroll and wide characters.
+    pub fn pos_at(&self, area: Rect, x: u16, y: u16) -> Option<SelPos> {
+        if area.width < 4 || area.height == 0 {
+            return None;
+        }
+        if x < area.x || y < area.y || x >= area.x + area.width || y >= area.y + area.height {
+            return None;
+        }
+        let folds: u16 = if self.mode == ViewMode::Pretty && self.doc.pretty.is_some() {
+            2
+        } else {
+            0
+        };
+        let num_w: u16 = if self.numbers && self.mode != ViewMode::Hex && area.width > 20 {
+            self.doc.line_count(self.mode).to_string().len().max(2) as u16 + 1
+        } else {
+            0
+        };
+        let show_watch =
+            self.mode == ViewMode::Pretty && self.watch_diff.as_ref().is_some_and(|d| d.marked);
+        let gutter = folds + num_w + u16::from(show_watch);
+        let text_w = area.width.saturating_sub(gutter);
+        let v = (self.scroll + (y - area.y) as usize).min(self.row_count().saturating_sub(1));
+        let (line_no, start_char) = self.row(v);
+        let line = self.doc.line_ref(self.mode, line_no);
+        // A click in the gutter or past the text starts at the first shown
+        // character; the walk below ends at the line length.
+        let xt = (x - area.x).saturating_sub(gutter) as usize;
+        let indent = if self.wrap && self.mode != ViewMode::Hex {
+            wrap_indent(&line, text_w.max(1) as usize)
+        } else {
+            0
+        };
+        let mut skip = if self.wrap { 0 } else { self.hscroll };
+        let mut sx: usize = if start_char > 0 { indent } else { 0 };
+        for (ci, ch) in line.chars().enumerate().skip(start_char) {
+            let cw = ch.width().unwrap_or(0).max(if ch == '\t' { 1 } else { 0 });
+            if cw == 0 {
+                continue;
+            }
+            if skip > 0 {
+                skip -= cw.min(skip);
+                continue;
+            }
+            if xt < sx + cw {
+                return Some(SelPos {
+                    line: line_no,
+                    col: ci,
+                });
+            }
+            sx += cw;
+        }
+        Some(SelPos {
+            line: line_no,
+            col: line.chars().count(),
+        })
+    }
+
+    /// The first row that shows the character `col` of `line`.
+    fn row_of_pos(&self, pos: SelPos) -> usize {
+        let first = self.row_of_line(pos.line);
+        match &self.rows {
+            Some(r) => {
+                let mut row = first;
+                for (i, (l, c)) in r.iter().enumerate().skip(first) {
+                    if *l as usize != pos.line || *c as usize > pos.col {
+                        break;
+                    }
+                    row = i;
+                }
+                row
+            }
+            None => first,
+        }
+    }
+
+    /// Starts a selection at the cursor line (at its end when the step goes
+    /// down or right) and moves the caret one line (`lines`) or one
+    /// character (`chars`). The cursor line follows the caret.
+    pub fn sel_step(&mut self, chars: isize, lines: isize) {
+        let total = self.doc.line_count(self.mode);
+        if total == 0 {
+            return;
+        }
+        if self.selection.is_none() {
+            let line = self.cursor_line().min(total - 1);
+            let col = if lines < 0 || chars < 0 {
+                0
+            } else {
+                self.line_len(line)
+            };
+            let pos = SelPos { line, col };
+            self.selection = Some(Selection {
+                anchor: pos,
+                caret: pos,
+            });
+        }
+        let Some(sel) = self.selection.as_ref() else {
+            return;
+        };
+        let mut line = sel.caret.line.min(total - 1);
+        let mut col = sel.caret.col;
+        if lines != 0 {
+            line = (line as isize + lines).clamp(0, total as isize - 1) as usize;
+            col = col.min(self.line_len(line));
+        } else if chars != 0 {
+            let len = self.line_len(line);
+            if chars > 0 {
+                if col < len {
+                    col += 1;
+                } else if line + 1 < total {
+                    line += 1;
+                    col = 0;
+                }
+            } else if col > 0 {
+                col -= 1;
+            } else if line > 0 {
+                line -= 1;
+                col = self.line_len(line);
+            }
+        }
+        if let Some(s) = &mut self.selection {
+            s.caret = SelPos { line, col };
+        }
+        self.follow_caret();
+    }
+
+    /// Puts the cursor on the caret's row and keeps it in view.
+    pub fn follow_caret(&mut self) {
+        if let Some(s) = &self.selection {
+            let row = self.row_of_pos(s.caret);
+            self.cursor = row.min(self.row_count().saturating_sub(1));
+        }
+        let h = usize::from(self.height.max(1));
+        self.scroll = crate::list::keep_visible(self.cursor, self.scroll, h);
+    }
+
+    /// Points the selection at one cell: anchor and caret meet there.
+    pub fn select_at(&mut self, pos: SelPos) {
+        self.selection = Some(Selection {
+            anchor: pos,
+            caret: pos,
+        });
+    }
+
+    /// Moves the caret of the selection to `pos`; a fresh one starts there.
+    pub fn select_extend(&mut self, pos: SelPos) {
+        let s = self.selection.get_or_insert(Selection {
+            anchor: pos,
+            caret: pos,
+        });
+        s.caret = pos;
+    }
+
+    /// The ends of the selection in reading order, or none for no selection
+    /// or a selection of one cell.
+    pub fn selection_range(&self) -> Option<(SelPos, SelPos)> {
+        let (a, b) = self.selection?.range();
+        if (a.line, a.col) == (b.line, b.col) {
+            None
+        } else {
+            Some((a, b))
+        }
+    }
+
+    /// The text of the selection with the document's characters and line
+    /// breaks: the wrap adds none. None without a real selection.
+    pub fn selection_text(&self) -> Option<String> {
+        let (a, b) = self.selection_range()?;
+        let mut out = String::new();
+        for line in a.line..=b.line {
+            let text = self.doc.line_ref(self.mode, line);
+            let len = text.chars().count();
+            let start = if line == a.line { a.col.min(len) } else { 0 };
+            let end = if line == b.line { b.col.min(len) } else { len };
+            if start < end {
+                out.extend(text.chars().skip(start).take(end - start));
+            }
+            if line != b.line {
+                out.push('\n');
+            }
+        }
+        Some(out)
+    }
+
+    /// The number of characters the selection holds.
+    pub fn selection_chars(&self) -> Option<usize> {
+        let n = self.selection_text()?.chars().count();
+        Some(n)
     }
 
     pub fn scroll_by(&mut self, delta: isize) {
@@ -565,6 +798,7 @@ impl Viewer {
         let total = self.row_count();
         self.cursor = self.cursor.min(total.saturating_sub(1));
         self.scroll = crate::list::keep_visible(self.cursor, self.scroll, h);
+        let sel = self.selection_range();
         let base = theme.base();
         let pretty =
             (self.mode == ViewMode::Pretty && self.doc.pretty.is_some()).then_some(self.doc.format);
@@ -700,6 +934,15 @@ impl Viewer {
                 if span_idx < spans.len() && spans[span_idx].0 <= ci && ci < spans[span_idx].1 {
                     st = st.patch(spans[span_idx].2);
                 }
+                // The selected cells take the editor's selection color; a
+                // search match below still wins so the matches stay visible.
+                if let Some((sa, sb)) = sel {
+                    let after_start = line_no > sa.line || (line_no == sa.line && ci >= sa.col);
+                    let before_end = line_no < sb.line || (line_no == sb.line && ci < sb.col);
+                    if after_start && before_end {
+                        st = st.patch(theme.selected());
+                    }
+                }
                 for (ms, me) in matches {
                     let current = *me >= (1 << 30);
                     let me = me & ((1 << 30) - 1);
@@ -734,6 +977,19 @@ impl Viewer {
                 && let Some(c) = buf.cell_mut((area.x + gutter + text_w - 1, y))
             {
                 c.set_char('…').set_style(row_style.patch(theme.dim()));
+            }
+            // A line fully inside the selection shows its empty right side
+            // selected too.
+            if let Some((sa, sb)) = sel {
+                let no_note = !(self.folded.contains(&line_no) && start_char == 0);
+                if !clipped && no_note && line_no > sa.line && line_no < sb.line {
+                    let fill = row_style.patch(theme.selected());
+                    for fx in (sx as u16)..text_w {
+                        if let Some(c) = buf.cell_mut((area.x + gutter + fx, y)) {
+                            c.set_char(' ').set_style(fill);
+                        }
+                    }
+                }
             }
             if self.folded.contains(&line_no)
                 && start_char == 0
@@ -1351,5 +1607,113 @@ mod tests {
         v.set_mode(ViewMode::Hex);
         v.render(area, &mut buf, &theme, false);
         assert!(!v.toggle_fold());
+    }
+
+    fn raw_viewer(text: &str) -> Viewer {
+        let mut v = Viewer::new(Doc::text(text));
+        v.set_mode(ViewMode::Raw);
+        v
+    }
+
+    fn sel(v: &mut Viewer, a: (usize, usize), b: (usize, usize)) {
+        v.select_extend(SelPos {
+            line: a.0,
+            col: a.1,
+        });
+        v.select_extend(SelPos {
+            line: b.0,
+            col: b.1,
+        });
+    }
+
+    #[test]
+    fn selection_text_per_line() {
+        let mut v = raw_viewer("alpha\nbeta\ngamma");
+        assert_eq!(v.selection_text(), None);
+        sel(&mut v, (0, 2), (1, 2));
+        assert_eq!(v.selection_text().as_deref(), Some("pha\nbe"));
+        // An inverted selection reads the same.
+        let mut w = raw_viewer("alpha\nbeta\ngamma");
+        sel(&mut w, (1, 2), (0, 2));
+        assert_eq!(w.selection_text(), v.selection_text());
+        // A selection of one cell is not a selection.
+        v.select_at(SelPos { line: 1, col: 1 });
+        assert_eq!(v.selection_text(), None);
+        // Whole lines: the first from the column, the middle whole, the last
+        // up to the column. A fresh anchor, then the drag end.
+        v.select_at(SelPos { line: 0, col: 3 });
+        v.select_extend(SelPos { line: 2, col: 2 });
+        assert_eq!(v.selection_text().as_deref(), Some("ha\nbeta\nga"));
+    }
+
+    #[test]
+    fn selection_text_keeps_wide_chars_and_wraps_nothing() {
+        let mut v = raw_viewer("日本語\nabc");
+        sel(&mut v, (0, 1), (1, 2));
+        assert_eq!(v.selection_text().as_deref(), Some("本語\nab"));
+        assert_eq!(v.selection_chars(), Some(5));
+        // The wrap changes the rows, not the text of the document.
+        v.toggle_wrap();
+        assert_eq!(v.selection_text().as_deref(), Some("本語\nab"));
+    }
+
+    #[test]
+    fn sel_step_moves_caret_and_clears_without_shift() {
+        let mut v = raw_viewer("one\ntwo\nthree");
+        v.height = 3;
+        // Down starts the selection at the end of the cursor line.
+        v.sel_step(0, 1);
+        let s = v.selection.expect("selection after shift+down");
+        assert_eq!(s.anchor, SelPos { line: 0, col: 3 });
+        assert_eq!(s.caret, SelPos { line: 1, col: 3 });
+        assert_eq!(v.cursor, 1);
+        // Right walks one character, into the next line at the end.
+        v.sel_step(1, 0);
+        assert_eq!(v.selection.unwrap().caret, SelPos { line: 2, col: 0 });
+        // Up from there keeps the column and clamps at the first line.
+        v.sel_step(0, -2);
+        assert_eq!(v.selection.unwrap().caret, SelPos { line: 0, col: 0 });
+        // A plain cursor move drops the selection.
+        v.move_cursor(1);
+        assert_eq!(v.selection, None);
+    }
+
+    #[test]
+    fn pos_at_reads_the_drawn_cells() {
+        let mut v = raw_viewer("abc\n日本語");
+        let area = Rect::new(2, 3, 24, 2);
+        v.height = 2;
+        v.render(area, &mut Buffer::empty(area), &Theme::dusk(), true);
+        let at = |v: &Viewer, x: u16, y: u16| v.pos_at(area, x, y);
+        assert_eq!(at(&v, 2, 3), Some(SelPos { line: 0, col: 0 }));
+        assert_eq!(at(&v, 3, 3), Some(SelPos { line: 0, col: 1 }));
+        assert_eq!(at(&v, 9, 3), Some(SelPos { line: 0, col: 3 }));
+        // The second cell of a wide character points at the character.
+        assert_eq!(at(&v, 2, 4), Some(SelPos { line: 1, col: 0 }));
+        assert_eq!(at(&v, 3, 4), Some(SelPos { line: 1, col: 0 }));
+        assert_eq!(at(&v, 4, 4), Some(SelPos { line: 1, col: 1 }));
+        // Outside the area is none.
+        assert_eq!(at(&v, 0, 3), None);
+        assert_eq!(at(&v, 2, 9), None);
+        // The line numbers move the text to the right.
+        v.numbers = true;
+        assert_eq!(at(&v, 5, 3), Some(SelPos { line: 0, col: 0 }));
+        assert_eq!(at(&v, 6, 3), Some(SelPos { line: 0, col: 1 }));
+    }
+
+    #[test]
+    fn selection_wraps_no_newlines_into_the_text() {
+        // A long line wraps into three rows; a selection across all rows is
+        // one line of text with no line breaks.
+        let mut v = raw_viewer(&"x".repeat(50));
+        v.toggle_wrap();
+        let area = Rect::new(0, 0, 20, 5);
+        v.height = 5;
+        v.render(area, &mut Buffer::empty(area), &Theme::dusk(), true);
+        assert!(v.row_count() > 1);
+        sel(&mut v, (0, 0), (0, 50));
+        let text = v.selection_text().expect("selection");
+        assert_eq!(text, "x".repeat(50));
+        assert!(!text.contains('\n'));
     }
 }

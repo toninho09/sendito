@@ -313,6 +313,30 @@ impl App {
                     e.click(rx, ry, true);
                 }
             }
+            Some(Drag::Viewer { report, rect }) => {
+                // The caret follows the pointer; past the edge the view
+                // scrolls one line per event, like a drag on a list.
+                let extend = |v: &mut Viewer| {
+                    if y < rect.y {
+                        v.scroll_by(-1);
+                    } else if y >= rect.y + rect.height {
+                        v.scroll_by(1);
+                    }
+                    let cx = x.max(rect.x).min(rect.x + rect.width.saturating_sub(1));
+                    let cy = y.max(rect.y).min(rect.y + rect.height.saturating_sub(1));
+                    if let Some(p) = v.pos_at(rect, cx, cy) {
+                        v.select_extend(p);
+                        v.follow_caret();
+                    }
+                };
+                if report {
+                    if let Some(Overlay::Report(r)) = &mut self.overlay {
+                        extend(&mut r.viewer);
+                    }
+                } else {
+                    self.with_viewer(extend);
+                }
+            }
             None => {}
         }
     }
@@ -526,11 +550,32 @@ impl App {
                 self.changed();
             }
             Hit::RespView => {
-                // A click on the gutter, or a double click, folds.
-                if x < rect.x + 2 || double {
+                // A click on the gutter, or a double click, folds. Any other
+                // press starts a selection at the cell (Shift extends one).
+                let fold = !shift && (x < rect.x + 2 || double);
+                if fold {
                     self.with_viewer(|v| {
                         v.toggle_fold();
                     });
+                } else {
+                    let mut pressed = false;
+                    self.with_viewer(|v| {
+                        if let Some(p) = v.pos_at(rect, x, y) {
+                            if shift {
+                                v.select_extend(p);
+                            } else {
+                                v.select_at(p);
+                            }
+                            v.follow_caret();
+                            pressed = true;
+                        }
+                    });
+                    if pressed {
+                        self.drag = Some(Drag::Viewer {
+                            report: false,
+                            rect,
+                        });
+                    }
                 }
             }
             Hit::ViewMode(m) => self.set_view(m),
@@ -1064,8 +1109,21 @@ impl App {
                 self.overlay_key(key);
                 return;
             }
+            (Overlay::Report(r), OverlayHit::ReportView) => {
+                // A press starts (or extends) a text selection in the value
+                // window, like in the response pane.
+                if let Some(p) = r.viewer.pos_at(rect, x, y) {
+                    r.viewer.select_extend(p);
+                    r.viewer.follow_caret();
+                    self.drag = Some(Drag::Viewer { report: true, rect });
+                }
+            }
             (Overlay::Report(r), OverlayHit::Button(0)) => {
-                self.clipboard.set(r.copy_text.clone(), false);
+                let text = r
+                    .viewer
+                    .selection_text()
+                    .unwrap_or_else(|| r.copy_text.clone());
+                self.clipboard.set(text, false);
                 r.copied = true;
                 self.set_status("copied (sent to the terminal clipboard)", StatusKind::Ok);
             }

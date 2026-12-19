@@ -38,6 +38,9 @@
 
 ### Terminal UI
 
+* Select text in the response tabs and in the value window: drag with the
+  mouse or use `Shift+↑/↓/←/→`; `y` copies the selection (the whole text
+  when nothing is selected), `Esc` clears it and the footer counts it.
 * Insert saved snippets with `@snippet`. Use `Tab` to move between fields.
 * Copy and edit a theme with `:theme new`. Preview colors before saving.
 

@@ -1024,6 +1024,12 @@ Import gaps are listed in [DEBT.md](DEBT.md).
   request.
 * **Response tabs**: HTTP `Body · Headers · Timing · Results`; gRPC
   `Body · Metadata · Timing · Log`; MCP `Body · Request · Timing · Log`.
+* **Select response text**: drag with the mouse, or press `Shift+↑`, `Shift+↓`,
+  `Shift+←`, `Shift+→`, to select text in every response tab and in the value
+  window. The selected cells take the selection color and a plain cursor move
+  clears the selection. `y` (or `Ctrl+C`) copies the selection; with nothing
+  selected it copies the whole text as before. The footer counts the selected
+  characters.
 * **Stream messages**: when a gRPC call or a WebSocket session receives two or
   more messages (text and binary frames), the Body tab shows a list on the
   left (`#3 +1.204s 48 B {"id":3,…}`) and the selected message on the right,
@@ -1038,7 +1044,8 @@ Import gaps are listed in [DEBT.md](DEBT.md).
   getting-started keys, the favorites (up to 6) and the most recent requests
   (click one to open).
 * **Footer**: one row. On the left, status segments (vim mode, collection,
-  unsaved count, undefined variables, watch state, running/stream state). On
+  unsaved count, undefined variables, watch state, selection count,
+  running/stream state). On
   the right, the key hints for what is focused, with short key names (`^S`,
   `⏎`), always ending with `^W menu · F1 help`. A note or confirmation
   takes the place of the hints for 10 s (or until the next key); a warning or
@@ -1143,7 +1150,8 @@ Import gaps are listed in [DEBT.md](DEBT.md).
   the focused text field. Use `Tab` and `Shift+Tab` to move between numbered
   fields. See [Snippets](../FORMAT.md#snippets).
 * **Inspect a response value**: Press `v` in Body or Headers to open the value at the cursor.
-  Press `y` to copy it. Press `f` to switch between raw and formatted JSON.
+  Press `y` to copy it (the selected text, when there is one). Press `f` to switch between raw and
+  formatted JSON. Press `Esc` to clear a selection, again to close.
 * **Find and replace** in a multi-line editor (the body, a GraphQL query, a
   Lua script, a message): `Ctrl+F`, or `/` in vim normal mode, opens a bar
   under the editor. Typing selects the first match from the cursor and the

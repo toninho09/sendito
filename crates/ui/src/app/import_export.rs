@@ -558,7 +558,28 @@ impl App {
         })
     }
 
+    /// The selected text of the shown response, if any.
+    pub(super) fn shown_selection_text(&self) -> Option<String> {
+        let t = self.tab()?;
+        let r = t.response.as_ref()?;
+        let v = match t.resp_tab {
+            0 => &r.body,
+            1 => &r.headers,
+            2 => &r.timing,
+            4 => &r.diff.viewer,
+            _ => &r.messages,
+        };
+        v.selection_text()
+    }
+
     pub(super) fn copy_body(&mut self) {
+        // The selection, when there is one, is what y copies.
+        if let Some(text) = self.shown_selection_text() {
+            let n = text.chars().count();
+            self.clipboard.set(text, false);
+            self.set_status(format!("copied {n} characters"), StatusKind::Ok);
+            return;
+        }
         let Some(text) = self.shown_response_text() else {
             return;
         };

@@ -131,6 +131,10 @@ sidebar elsewhere (`Ctrl+W b` toggles it everywhere).
 | `page_down` | `PageDown` | `Ctrl+F`, `Ctrl+D`, `PageDown` | Page down |
 | `top` | `Home`, `Ctrl+Home` | `g g`, `Home` | Go to the first line |
 | `bottom` | `End`, `Ctrl+End` | `G`, `End` | Go to the last line |
+| `select_left` | `Shift+Left` | — | Extend the selection one character left |
+| `select_right` | `Shift+Right` | — | Extend the selection one character right |
+| `select_up` | `Shift+Up` | — | Extend the selection one line up |
+| `select_down` | `Shift+Down` | — | Extend the selection one line down |
 | `scroll_left` | `Left` | `h`, `Left` | Scroll left |
 | `scroll_right` | `Right` | `l`, `Right` | Scroll right |
 | `view_pretty` | `p` | `p` | Body view: pretty (formatted and highlighted) |

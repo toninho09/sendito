@@ -281,6 +281,8 @@ pub enum OverlayHit {
     KeyButton(usize),
     /// Dead space inside a dialog frame; clicking it does nothing.
     Dialog,
+    /// The text area of the value window (the report dialog).
+    ReportView,
     /// A row of the "Close tabs?" dialog, by its index.
     DirtyRow(usize),
     /// The `save` or `discard` choice of a row of the "Close tabs?" dialog.
@@ -317,6 +319,12 @@ pub enum Drag {
     Scroll {
         id: ScrollId,
         grab: u16,
+    },
+    /// A text selection drag in a viewer: the response pane, or the value
+    /// window (`report`). `rect` is the viewer area the drag started in.
+    Viewer {
+        report: bool,
+        rect: Rect,
     },
 }
 
