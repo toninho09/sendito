@@ -237,8 +237,9 @@ impl Session {
 
     /// Aborts the session without DISCONNECT; the broker sends the Last Will.
     pub fn cancel(&mut self) {
-        self.cmd = None;
         if !self.task.is_finished() {
+            // Abort before the drop of the sender, so that the task does not run
+            // between the two steps and end the session on the closed channel.
             self.task.abort();
             let _ = self.event_tx.send(Event::Ended {
                 reason: "cancelled".into(),
@@ -246,6 +247,7 @@ impl Session {
                 at: self.start.elapsed(),
             });
         }
+        self.cmd = None;
     }
 }
 

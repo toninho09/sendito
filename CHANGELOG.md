@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.2 — 2026-12-19
+
+### Fixes
+
+* MQTT: a cancel always closes the connection without DISCONNECT, so the
+  broker publishes the Last Will. On a multi-thread runtime the session could
+  send a DISCONNECT in the window of a cancel; `mqtt_cancel_sends_the_last_will`
+  caught it in the Release workflow of 0.4.1.
+
 ## 0.4.1 — 2026-12-19
 
 ### Quality-of-life

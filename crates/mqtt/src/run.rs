@@ -400,7 +400,9 @@ async fn run(
                 return;
             }
             Step::Cmd(None) => {
-                driver.close().await;
+                // No controller: end without DISCONNECT, like `Session::cancel`.
+                // A close here could go out while a cancel stops the task, and
+                // the broker would drop the Last Will.
                 send(end("cancelled", None));
                 return;
             }
@@ -431,5 +433,68 @@ async fn sleep_until(deadline: Option<tokio::time::Instant>) {
     match deadline {
         Some(at) => tokio::time::sleep_until(at).await,
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Will;
+    use sendito_testkit::mqtt_broker::{MqttBroker, wait_for};
+
+    /// A dropped `Cmd` sender ends the session without DISCONNECT, like
+    /// `Session::cancel`. Before the fix, a task that ran between the two
+    /// steps of `cancel` took this path and sent a DISCONNECT.
+    #[tokio::test]
+    async fn a_dropped_controller_ends_without_disconnect() {
+        let broker = MqttBroker::start().await.unwrap();
+        let options = BrokerOptions {
+            host: "127.0.0.1".into(),
+            port: broker.addr.port(),
+            tls: false,
+            client_id: "c1".into(),
+            username: None,
+            password: None,
+            protocol: Protocol::V3_1_1,
+            clean_session: true,
+            keep_alive_s: 30,
+            verify_tls: true,
+            tls_material: Default::default(),
+            last_will: Some(Will {
+                topic: "p/status".into(),
+                payload: b"offline".to_vec(),
+                qos: 0,
+                retain: false,
+            }),
+        };
+        let driver = Driver::build(&options).unwrap();
+        let (event_tx, mut events) = mpsc::unbounded_channel();
+        let (cmd_tx, cmd) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(
+            driver,
+            Vec::new(),
+            Vec::new(),
+            None,
+            event_tx,
+            cmd,
+            Instant::now(),
+        ));
+        // The controller goes away after the broker accepts the connection.
+        let next = events.recv().await;
+        assert!(matches!(next, Some(Event::Connected { .. })), "{next:?}");
+        drop(cmd_tx);
+        let next = tokio::time::timeout(Duration::from_secs(3), events.recv())
+            .await
+            .ok()
+            .flatten();
+        assert!(
+            matches!(&next, Some(Event::Ended { reason, error: None, .. }) if reason == "cancelled"),
+            "{next:?}"
+        );
+        task.await.unwrap();
+        let captures = wait_for(&broker, |c| !c.is_empty()).await;
+        let dump = captures[0].dump();
+        assert!(dump.contains("< WILL topic p/status"), "{dump}");
+        assert!(!dump.contains("DISCONNECT"), "{dump}");
     }
 }
