@@ -171,7 +171,7 @@ sidebar elsewhere (`Ctrl+W b` toggles it everywhere).
 | `dialog_delete` | `Ctrl+D` | `Ctrl+D` | Delete the table row or the list entry of an editor |
 | `dialog_prev_env` | `Ctrl+PageUp` | `Ctrl+PageUp` | Previous environment in the environment editor |
 | `dialog_next_env` | `Ctrl+PageDown` | `Ctrl+PageDown` | Next environment in the environment editor |
-| `dialog_browse` | `F2` | `F2` | Choose a theme or a file in the environment editor (Theme, .env file or a file value) |
+| `dialog_browse` | `F2` | `F2` | Choose a theme or a file (theme picker, .env file, a file value, a TLS certificate path in Settings) |
 | `dialog_test` | `Ctrl+T` | `Ctrl+T` | Test the MCP server in the MCP server editor |
 | `dialog_sign_in` | `Ctrl+L` | `Ctrl+L` | Sign in with the identity in the OAuth identity editor |
 

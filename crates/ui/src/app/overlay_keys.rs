@@ -158,6 +158,11 @@ impl App {
             }
             return true;
         }
+        // F2 on a TLS path row opens the file picker.
+        if self.dialog_action(&key) == Some(Action::DialogBrowse) && id.tls_path() {
+            self.open_setting_file_picker(id);
+            return false;
+        }
         match key.code {
             KeyCode::Esc if !v.filter.text().is_empty() => {
                 v.filter.set_text("");
@@ -318,6 +323,8 @@ impl App {
                         // The preview goes; the theme in use comes back.
                         PickAction::EnvTheme => self.close_env_theme_picker(None),
                         PickAction::ThemeSave => self.overlay = self.parked_dialog.take(),
+                        // The settings row the picker came from comes back.
+                        PickAction::SettingFile { id, .. } => self.open_settings(id),
                         PickAction::Theme { settings } => {
                             let in_use = self.theme_name.clone();
                             self.show_theme(&in_use);

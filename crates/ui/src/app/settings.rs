@@ -335,6 +335,51 @@ impl App {
         Ok(())
     }
 
+    /// F2 on a TLS path row: a file picker that starts at the folder of the
+    /// typed value (the collection root when it is empty). Settings comes
+    /// back when the picker closes.
+    pub(super) fn open_setting_file_picker(&mut self, id: SettingId) {
+        let current = self.setting_raw(id);
+        let root = self.project.root.clone();
+        let p = sendito_store::env::expand(&root, current.trim());
+        let dir = if current.trim().is_empty() {
+            root
+        } else if p.is_dir() {
+            p
+        } else {
+            p.parent()
+                .filter(|d| d.is_dir())
+                .map(|d| d.to_path_buf())
+                .unwrap_or(root)
+        };
+        self.show_file_picker(dir.clone(), PickAction::SettingFile { id, dir });
+    }
+
+    /// A picked item of the Settings file picker: a folder opens it; a file
+    /// goes through the same check as a typed value and is saved at once.
+    pub(super) fn pick_setting_file(&mut self, id: SettingId, dir: &std::path::Path, item: &str) {
+        if item == "../" {
+            let up = dir
+                .parent()
+                .map(std::path::Path::to_path_buf)
+                .unwrap_or_default();
+            return self.show_file_picker(up.clone(), PickAction::SettingFile { id, dir: up });
+        }
+        if let Some(name) = item.strip_suffix('/') {
+            let d = dir.join(name);
+            return self.show_file_picker(d.clone(), PickAction::SettingFile { id, dir: d });
+        }
+        let value = self.path_value(&dir.join(item));
+        let saved = self.set_typed_setting(id, &value);
+        self.open_settings(id);
+        if let Err(e) = saved {
+            self.set_status(
+                format!("could not save the setting: {e}"),
+                StatusKind::Error,
+            );
+        }
+    }
+
     /// Switches to theme `name` (not saved to the config). It stays until
     /// the environment changes.
     pub fn apply_theme(&mut self, name: &str) {

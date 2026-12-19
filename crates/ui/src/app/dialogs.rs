@@ -362,6 +362,7 @@ impl App {
                 }
             }
             PickAction::EnvFile { dir, dotenv } => self.pick_env_file(&dir, dotenv, item),
+            PickAction::SettingFile { id, dir } => self.pick_setting_file(id, &dir, item),
             PickAction::EnvTheme => self.close_env_theme_picker(Some(item)),
             PickAction::OAuthIdentity => {
                 if index >= self.project.config.oauth.len() {

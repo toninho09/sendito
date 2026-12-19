@@ -169,6 +169,12 @@ pub enum PickAction {
     /// 0 is [`env_editor::BASE_THEME`]. Moving the selection shows the
     /// theme; Enter puts it on the Theme line, Esc keeps the line.
     EnvTheme,
+    /// A TLS certificate path of Settings (`id`): a folder item (`name/`,
+    /// `../`) opens that folder; a file is saved like a typed value.
+    SettingFile {
+        id: SettingId,
+        dir: std::path::PathBuf,
+    },
 }
 
 impl PickAction {

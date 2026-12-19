@@ -1296,7 +1296,9 @@ saves it after a check (a refused value stays, with the reason under the
 list) and Esc gives it up; an empty path or text removes the key. Timeouts
 show and take a time with its unit (`30 s`, `500 ms`, `2 min`; a bare number
 is milliseconds); the file keeps milliseconds. Three rows open editors of
-their own.
+their own. F2 on a TLS path row (CA certificates, Client certificate,
+Client key) opens the folder picker; the picked file saves like a typed
+value.
 
 | Setting | Config key | Effect |
 |---|---|---|

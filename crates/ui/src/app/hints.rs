@@ -315,21 +315,27 @@ impl App {
                     ("Enter".into(), "save".into()),
                     ("Esc".into(), "cancel".into()),
                 ]),
-                Overlay::Settings(s) => v.extend([
-                    ("↑↓".into(), "move".into()),
-                    if SETTINGS.get(s.sel).is_some_and(|(id, _)| id.lists()) {
-                        ("←→ Space".into(), "change / list".into())
-                    } else if SETTINGS.get(s.sel).is_some_and(|(id, _)| id.typed()) {
-                        ("Enter".into(), "edit".into())
-                    } else if SETTINGS.get(s.sel).is_some_and(|(id, _)| id.opens()) {
-                        ("Enter".into(), "open the editor".into())
-                    } else {
-                        ("←→ Space".into(), "change".into())
-                    },
-                    ("type".into(), "filter".into()),
-                    ("Tab".into(), "global / project".into()),
-                    ("Esc".into(), "close".into()),
-                ]),
+                Overlay::Settings(s) => {
+                    v.extend([
+                        ("↑↓".into(), "move".into()),
+                        if SETTINGS.get(s.sel).is_some_and(|(id, _)| id.lists()) {
+                            ("←→ Space".into(), "change / list".into())
+                        } else if SETTINGS.get(s.sel).is_some_and(|(id, _)| id.typed()) {
+                            ("Enter".into(), "edit".into())
+                        } else if SETTINGS.get(s.sel).is_some_and(|(id, _)| id.opens()) {
+                            ("Enter".into(), "open the editor".into())
+                        } else {
+                            ("←→ Space".into(), "change".into())
+                        },
+                        ("type".into(), "filter".into()),
+                        ("Tab".into(), "global / project".into()),
+                    ]);
+                    // A TLS path row browses for the file.
+                    if SETTINGS.get(s.sel).is_some_and(|(id, _)| id.tls_path()) {
+                        v.push(("F2".into(), "choose a file".into()));
+                    }
+                    v.push(("Esc".into(), "close".into()));
+                }
             }
             return v;
         }

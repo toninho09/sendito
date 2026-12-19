@@ -297,11 +297,17 @@ impl App {
                 .unwrap_or(root)
         };
         self.parked_env = Some(ed);
-        self.show_file_picker(dir, dotenv);
+        let action = PickAction::EnvFile {
+            dir: dir.clone(),
+            dotenv,
+        };
+        self.show_file_picker(dir, action);
     }
 
     /// The file picker on `dir`: `../`, then the folders, then the files.
-    pub(super) fn show_file_picker(&mut self, dir: PathBuf, dotenv: bool) {
+    /// `action` says what a picked file does: a value of the environment
+    /// editor parked behind the picker, or a TLS path row of Settings.
+    pub(super) fn show_file_picker(&mut self, dir: PathBuf, action: PickAction) {
         let mut dirs = Vec::new();
         let mut files = Vec::new();
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -323,11 +329,7 @@ impl App {
         let details = vec![String::new(); items.len()];
         let title = format!("Choose a file · {}", self.path_value(&dir));
         self.overlay = Some(Overlay::Picker(Picker::new(
-            &title,
-            items,
-            details,
-            PickAction::EnvFile { dir, dotenv },
-            None,
+            &title, items, details, action, None,
         )));
     }
 
@@ -336,10 +338,19 @@ impl App {
     pub(super) fn pick_env_file(&mut self, dir: &Path, dotenv: bool, item: &str) {
         if item == "../" {
             let up = dir.parent().map(Path::to_path_buf).unwrap_or_default();
-            return self.show_file_picker(up, dotenv);
+            let action = PickAction::EnvFile {
+                dir: up.clone(),
+                dotenv,
+            };
+            return self.show_file_picker(up, action);
         }
         if let Some(name) = item.strip_suffix('/') {
-            return self.show_file_picker(dir.join(name), dotenv);
+            let d = dir.join(name);
+            let action = PickAction::EnvFile {
+                dir: d.clone(),
+                dotenv,
+            };
+            return self.show_file_picker(d, action);
         }
         let Some(mut ed) = self.parked_env.take() else {
             return;
@@ -361,9 +372,10 @@ impl App {
         self.overlay = Some(Overlay::Env(ed));
     }
 
-    /// A path as an environment file writes it: relative to the collection
-    /// when inside it (`.` for the root), else with `~` for the home folder.
-    fn path_value(&self, p: &Path) -> String {
+    /// A path as a picker writes it: relative to the collection when inside
+    /// it (`.` for the root), else with `~` for the home folder. It titles
+    /// the file pickers and names what a picked file saves.
+    pub(super) fn path_value(&self, p: &Path) -> String {
         match p.strip_prefix(&self.project.root) {
             Ok(rel) if rel.as_os_str().is_empty() => ".".into(),
             Ok(rel) => rel.to_string_lossy().replace('\\', "/"),

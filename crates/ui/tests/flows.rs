@@ -2074,6 +2074,43 @@ fn flow_env_editor_browses_for_a_file() {
     assert_eq!(value, "keys/a.pem");
 }
 
+/// F2 on a TLS path row of Settings browses for the file: the picked path
+/// is saved like a typed value, Esc goes back to the row.
+#[test]
+fn flow_settings_browses_for_a_tls_file() {
+    use sendito_ui::overlay::{Overlay, PickAction, SETTINGS, SettingId};
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    std::fs::write(h.dir.path().join("ca.pem"), "x").must();
+    h.key("ctrl+p");
+    h.type_text("setting: ca certificates");
+    h.key("enter");
+    match &h.app.overlay {
+        Some(Overlay::Settings(v)) => assert_eq!(SETTINGS[v.sel].0, SettingId::TlsCa),
+        _ => panic!("the settings dialog did not open"),
+    }
+
+    // Esc in the picker goes back to the row, nothing saved.
+    h.key("f2");
+    assert!(matches!(
+        h.app.overlay,
+        Some(Overlay::Picker(ref p)) if matches!(p.action, PickAction::SettingFile { .. })
+    ));
+    h.key("esc");
+    assert!(matches!(h.app.overlay, Some(Overlay::Settings(_))));
+    assert_eq!(h.app.project.config.http.tls.ca, None);
+
+    // A picked file saves like a typed value.
+    h.key("f2");
+    h.type_text("ca.pem");
+    h.key("enter");
+    match &h.app.overlay {
+        Some(Overlay::Settings(v)) => assert_eq!(SETTINGS[v.sel].0, SettingId::TlsCa),
+        _ => panic!("the settings dialog did not come back"),
+    }
+    assert_eq!(h.app.project.config.http.tls.ca.as_deref(), Some("ca.pem"));
+}
+
 /// A secret typed into a new env row is masked on screen right away,
 /// not only after a save reloads the table.
 #[test]

@@ -780,8 +780,12 @@ impl App {
                 return;
             }
             (Overlay::Picker(p), OverlayHit::Outside)
-                if matches!(p.action, PickAction::EnvFile { .. } | PickAction::ThemeSave)
-                    || p.action.is_theme() =>
+                if matches!(
+                    p.action,
+                    PickAction::EnvFile { .. }
+                        | PickAction::SettingFile { .. }
+                        | PickAction::ThemeSave
+                ) || p.action.is_theme() =>
             {
                 self.overlay = Some(ov);
                 self.overlay_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));

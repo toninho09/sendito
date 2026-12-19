@@ -184,7 +184,7 @@ actions! {
     DialogDelete => "dialog_delete", "Delete the table row or the list entry of an editor";
     DialogPrevEnv => "dialog_prev_env", "Previous environment in the environment editor";
     DialogNextEnv => "dialog_next_env", "Next environment in the environment editor";
-    DialogBrowse => "dialog_browse", "Choose a theme or a file in the environment editor (Theme, .env file or a file value)";
+    DialogBrowse => "dialog_browse", "Choose a theme or a file (theme picker, .env file, a file value, a TLS certificate path in Settings)";
     DialogTest => "dialog_test", "Test the MCP server in the MCP server editor";
     DialogSignIn => "dialog_sign_in", "Sign in with the identity in the OAuth identity editor";
 }

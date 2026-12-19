@@ -128,6 +128,15 @@ impl SettingId {
         matches!(self, SettingId::Theme)
     }
 
+    /// A TLS certificate path typed as a file name: F2 browses for it
+    /// (`App::open_setting_file_picker`).
+    pub fn tls_path(self) -> bool {
+        matches!(
+            self,
+            SettingId::TlsCa | SettingId::TlsCert | SettingId::TlsKey
+        )
+    }
+
     /// The value is a duration in milliseconds, shown and typed as "30 s".
     pub fn duration(self) -> bool {
         use SettingId::*;
