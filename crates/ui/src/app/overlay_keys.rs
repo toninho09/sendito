@@ -459,9 +459,9 @@ impl App {
     }
 
     /// Shows the previous (`step` -1) or next entry of the command history
-    /// in the input. The row selection stays; the list filters by the
-    /// called text, as if it had been typed. At the end, Ctrl+Down brings
-    /// the draft back.
+    /// in the input. The list filters by the recalled text, as if it had
+    /// been typed, so the selection starts again at the first row. At the
+    /// end, Ctrl+Down brings the draft back.
     fn palette_history(&mut self, p: &mut Palette, step: isize) -> bool {
         let Some(last) = self.command_history.len().checked_sub(1) else {
             return true;
@@ -490,6 +490,8 @@ impl App {
             let mut input = TextEditor::single(&t);
             input.move_to_end();
             p.input = input;
+            p.sel = 0;
+            p.armed = !t.trim().is_empty();
             self.schedule_search(&p.input.text());
         }
         true
@@ -604,6 +606,10 @@ impl App {
                     if out == Outcome::Changed {
                         p.sel = 0;
                         p.armed = !p.input.text().trim().is_empty();
+                        // An edit leaves the history: the next Ctrl+Up keeps
+                        // the edited text as the new draft.
+                        p.history_pos = None;
+                        p.draft = None;
                         self.schedule_search(&p.input.text());
                     }
                     // Backspace on an empty input closes the palette.

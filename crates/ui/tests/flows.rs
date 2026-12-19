@@ -5024,6 +5024,40 @@ fn flow_palette_remembers_commands() {
     );
 }
 
+/// An edit leaves the history: Ctrl+Up keeps the edited text as the new
+/// draft, and Ctrl+Down brings it back.
+#[test]
+fn flow_palette_history_edit_starts_again() {
+    use sendito_ui::overlay::Overlay;
+    let mut h = harness(&servers(), 120, 40);
+    h.app.remember_command(":rescan");
+    h.key("ctrl+p");
+    h.key("ctrl+up");
+    h.type_text(" x");
+    match &h.app.overlay {
+        Some(Overlay::Palette(p)) => {
+            assert_eq!(p.input.text(), ":rescan x");
+            assert_eq!(p.history_pos, None);
+            assert_eq!(p.draft, None);
+        }
+        _ => panic!("the palette closed"),
+    }
+    // The edited text is the draft now: Ctrl+Up shows the entry again.
+    h.key("ctrl+up");
+    match &h.app.overlay {
+        Some(Overlay::Palette(p)) => {
+            assert_eq!(p.input.text(), ":rescan");
+            assert_eq!(p.draft.as_deref(), Some(":rescan x"));
+        }
+        _ => panic!("the palette closed"),
+    }
+    h.key("ctrl+down");
+    match &h.app.overlay {
+        Some(Overlay::Palette(p)) => assert_eq!(p.input.text(), ":rescan x"),
+        _ => panic!("the palette closed"),
+    }
+}
+
 /// The palette lists a "Help: <page>" row per page of the help; Enter opens
 /// the page, and a word of its text finds the row.
 #[test]
