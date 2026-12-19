@@ -57,6 +57,8 @@
   the page text finds the row; `Enter` opens the page.
 * A confirm question starts with the focus on its neutral button (Cancel, Keep
   editing), not on the action it asks about.
+* The Cancel button shows the elapsed time with milliseconds (`12.345 s`,
+  `1m 05.123 s`).
 * The top bar ends with the key caps `Ctrl+P menu` and `Ctrl+Q quit`; a click
   on each runs it. On a narrow bar the `quit` key drops out first, then `menu`.
 * Shift with the wheel, or the horizontal wheel, scrolls the response sideways

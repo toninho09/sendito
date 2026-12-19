@@ -1,6 +1,7 @@
 //! The URL card and the URL strip with its chips and resolved preview.
 
 use super::*;
+use std::time::Duration;
 
 /// The card's border and title: the protocol in the colour of the kind (the
 /// method for HTTP), `●` while unsaved, the watch interval on the right.
@@ -149,8 +150,8 @@ pub(in crate::draw) fn draw_url_strip(
     let x0 = row.x + 1;
     let right = row.x + row.width - 1;
     let (running, streaming, elapsed) = match &app.tabs[app.active].running {
-        Some(r) => (true, r.streaming_input, r.started.elapsed().as_secs_f64()),
-        None => (false, false, 0.0),
+        Some(r) => (true, r.streaming_input, r.started.elapsed()),
+        None => (false, false, Duration::ZERO),
     };
     // A gRPC call needs a method first; until then Send is shown disabled.
     let has_method = match &app.tabs[app.active].model {
@@ -175,8 +176,9 @@ pub(in crate::draw) fn draw_url_strip(
     };
     let send_label = if running && !streaming {
         format!(
-            " {stop_icon} Cancel {} {elapsed:.1}s ",
-            spinner(app.anim_frame)
+            " {stop_icon} Cancel {} {} ",
+            spinner(app.anim_frame),
+            crate::units::elapsed_text(elapsed)
         )
     } else if streaming && app.tabs[app.active].ed.kind == Kind::Mqtt {
         format!(" {send_icon} Publish ")

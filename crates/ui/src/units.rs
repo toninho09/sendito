@@ -1,6 +1,25 @@
 //! Durations as people read and type them: "30 s", "500 ms", "2 min".
 //! Files keep milliseconds; only the text in the interface changes.
 
+use std::time::Duration;
+
+/// An elapsed time with millisecond precision: `12.345 s`, `1m 05.123 s`,
+/// `1h 02m 05.123 s`.
+pub fn elapsed_text(d: Duration) -> String {
+    let total_ms = d.as_millis();
+    let ms = total_ms % 1000;
+    let secs = (total_ms / 1000) % 60;
+    let mins = (total_ms / 60_000) % 60;
+    let hours = total_ms / 3_600_000;
+    if hours > 0 {
+        format!("{hours}h {mins:02}m {secs:02}.{ms:03} s")
+    } else if mins > 0 {
+        format!("{mins}m {secs:02}.{ms:03} s")
+    } else {
+        format!("{secs}.{ms:03} s")
+    }
+}
+
 /// A duration in milliseconds as the largest whole unit: `30000` reads
 /// "30 s", `120000` reads "2 min", `1500` reads "1500 ms".
 pub fn format_ms(ms: u64) -> String {
@@ -62,6 +81,17 @@ mod tests {
         assert_eq!(parse_ms("5 h"), None);
         assert_eq!(parse_ms("1.5s"), None);
         assert_eq!(parse_ms("99999999999999999999"), None);
+    }
+
+    #[test]
+    fn elapsed_text_shows_milliseconds_and_minutes() {
+        assert_eq!(elapsed_text(Duration::from_millis(12_345)), "12.345 s");
+        assert_eq!(elapsed_text(Duration::from_millis(59_999)), "59.999 s");
+        assert_eq!(elapsed_text(Duration::from_millis(65_123)), "1m 05.123 s");
+        assert_eq!(
+            elapsed_text(Duration::from_millis(3_725_123)),
+            "1h 02m 05.123 s"
+        );
     }
 
     #[test]

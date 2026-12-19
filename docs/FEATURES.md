@@ -957,8 +957,8 @@ Import gaps are listed in [DEBT.md](DEBT.md).
   or command (dim). The gRPC and MCP chips are as wide as their text. The MCP
   server input takes a name from `[mcp.servers]` or a direct `http(s)://` URL.
   The button shows **▶ Send** with its key while nothing runs and
-  **■ Cancel** with a spinner and the elapsed time during a call (a click or
-  Enter cancels); an open stream keeps **▶ Send message** and adds a small
+  **■ Cancel** with a spinner and the elapsed time during a call (`12.345 s`,
+  `1m 05.123 s`; a click or Enter cancels); an open stream keeps **▶ Send message** and adds a small
   **■** that stops it. Without focus, the endpoint shows what its variables
   become (`→ value`, dim) or `→ undefined: name` (red); secrets and `$dynamic`
   values stay as written. When the panes have fewer than 16 rows, the card is
