@@ -149,6 +149,14 @@ pub enum Hit {
         line: usize,
         col: usize,
     },
+    /// A Lua script error line in the response: the script origin ("request"
+    /// or a folder name), the Scripts section (3 = Lua pre, 4 = Lua post)
+    /// and the 1-based line in the editor.
+    ScriptError {
+        origin: String,
+        section: usize,
+        line: usize,
+    },
     /// The problems indicator in the request pane border.
     Problems,
     /// One option of a choice field drawn as chips (the body type).

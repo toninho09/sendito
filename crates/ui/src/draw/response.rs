@@ -211,6 +211,9 @@ pub(super) fn draw_response(app: &mut App, buf: &mut Buffer, area: Rect, theme: 
     let k = app.send_hint();
     let verb = app.send_verb();
     let cancel = app.keymap.hint(Action::Cancel, app.vim);
+    // Script error hits, collected while the tabs render and pushed after the
+    // generic response hit, so a click on an error line wins.
+    let mut script_hits: Vec<(Rect, Hit)> = Vec::new();
     let tab = &mut app.tabs[app.active];
     match &mut tab.response {
         None => {
@@ -315,6 +318,29 @@ pub(super) fn draw_response(app: &mut App, buf: &mut Buffer, area: Rect, theme: 
                 );
                 resp_hit = vr;
                 v.render(vr, buf, theme, app.focus == Focus::RespBody);
+                // A Lua script error line in the view points at its editor.
+                for i in 0..v.doc.line_count(v.mode) {
+                    let text = v.doc.line(v.mode, i);
+                    if !text.contains(" script:") {
+                        continue;
+                    }
+                    let Some((origin, section, line)) = script_error_line(&text) else {
+                        continue;
+                    };
+                    let Some(rel) = v.row_of_line(i).checked_sub(v.scroll) else {
+                        continue;
+                    };
+                    if rel < vr.height as usize {
+                        script_hits.push((
+                            Rect::new(vr.x, vr.y + rel as u16, vr.width, 1),
+                            Hit::ScriptError {
+                                origin: origin.to_owned(),
+                                section,
+                                line,
+                            },
+                        ));
+                    }
+                }
                 scrollbar(
                     buf,
                     area,
@@ -375,6 +401,46 @@ pub(super) fn draw_response(app: &mut App, buf: &mut Buffer, area: Rect, theme: 
         }
     }
     app.hits.push((resp_hit, Hit::RespView));
+    app.hits.extend(script_hits);
+}
+
+/// Finds a Lua script error in a line of the response. The error reads
+/// `<origin> <phase> script:<line>: <message>`, alone on the line of a failed
+/// send or inside `(actual: ...)` on the Results tab. Returns the origin
+/// ("request" or a folder name), the Scripts section (3 = Lua pre, 4 = Lua
+/// post) and the 1-based line.
+fn script_error_line(text: &str) -> Option<(&str, usize, usize)> {
+    for (at, _) in text.match_indices(" script:") {
+        let Some((before, phase)) = text[..at].rsplit_once(' ') else {
+            continue;
+        };
+        let section = match phase {
+            "pre" => 3,
+            "post" => 4,
+            _ => continue,
+        };
+        let rest = &text[at + " script:".len()..];
+        let Some((num, _)) = rest.split_once(':') else {
+            continue;
+        };
+        let Ok(line) = num.parse::<usize>() else {
+            continue;
+        };
+        if line == 0 {
+            continue;
+        }
+        let start = before
+            .rfind("(actual: ")
+            .map(|p| p + "(actual: ".len())
+            .or_else(|| before.rfind(": ").map(|p| p + ": ".len()))
+            .unwrap_or(0);
+        let origin = before[start..].trim();
+        if origin.is_empty() {
+            continue;
+        }
+        return Some((origin, section, line));
+    }
+    None
 }
 
 /// The query bar (jq filter or search) on the first row of the view, with a
@@ -557,4 +623,38 @@ fn draw_stream_split(
         Rect::new(x, view.y, view.width.saturating_sub(lw + 2), view.height),
         None,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn script_error_line_parses_the_two_phases() {
+        assert_eq!(
+            script_error_line("request pre script:3: boom"),
+            Some(("request", 3, 3))
+        );
+        assert_eq!(
+            script_error_line("request post script:12: attempt to index nil"),
+            Some(("request", 4, 12))
+        );
+    }
+
+    #[test]
+    fn script_error_line_reads_inside_a_results_row() {
+        let row = "  ✗ FAIL  request script   (actual: request post script:3: boom)";
+        assert_eq!(script_error_line(row), Some(("request", 4, 3)));
+        let row = "  ✗ FAIL  folder api script   (actual: folder api pre script:2: x)";
+        assert_eq!(script_error_line(row), Some(("folder api", 3, 2)));
+    }
+
+    #[test]
+    fn script_error_line_rejects_other_text() {
+        assert_eq!(script_error_line("no error here"), None);
+        assert_eq!(script_error_line("request script:3: boom"), None);
+        assert_eq!(script_error_line("request pre script:x: boom"), None);
+        assert_eq!(script_error_line("request pre script:0: boom"), None);
+        assert_eq!(script_error_line("request pre script:3"), None);
+    }
 }

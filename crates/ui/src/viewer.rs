@@ -265,7 +265,8 @@ impl Viewer {
         self.row(self.cursor).0
     }
 
-    fn row_of_line(&self, line: usize) -> usize {
+    /// The first visible row that shows the doc line `line`.
+    pub fn row_of_line(&self, line: usize) -> usize {
         match &self.rows {
             Some(r) => r
                 .iter()

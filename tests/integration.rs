@@ -1154,7 +1154,7 @@ fn cli_debug_writes_a_log_file() {
         );
         assert!(text.contains(" path=F/b_down.toml"), "{text}");
         assert!(
-            text.contains(&format!(" ERROR GET {}/c -> error: request script:1: boom", echo.url())),
+            text.contains(&format!(" ERROR GET {}/c -> error: request pre script:1: boom", echo.url())),
             "{text}"
         );
         assert!(
@@ -1294,7 +1294,7 @@ vars.set("seen", response:json().target)
         let out = run(&["run", "stop.toml", "--env", "local", "--no-history"]);
         let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
         assert_eq!(out.status.code(), Some(2), "{stderr}");
-        assert!(stderr.contains("request script:1: no token"), "{stderr}");
+        assert!(stderr.contains("request pre script:1: no token"), "{stderr}");
         assert!(echo.take().is_empty(), "the request must not be sent");
     });
 }

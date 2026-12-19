@@ -1002,7 +1002,10 @@ Import gaps are listed in [DEBT.md](DEBT.md).
   row count or `•` when set. The bottom border shows the request's folder path
   on the left and, for editors (with line numbers), `✓ JSON` /
   `✗ JSON: line, col` plus `Ln, Col` on the right. A click on the JSON error
-  puts the cursor at that line and column.
+  puts the cursor at that line and column. A click on a Lua script error line
+  in the response (`request pre script:3: boom`) opens the Scripts tab on the
+  Lua editor at that line; a script inherited from a folder says where it
+  comes from instead.
 * **Body type**: the HTTP Body tab shows every type as a chip
   (`None · JSON · Raw · Form · Multipart · File`); a click or `←`/`→` changes
   it, Enter opens the list. On the right, the row shows the `Content-Type` the

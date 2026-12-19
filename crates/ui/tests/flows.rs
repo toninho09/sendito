@@ -890,6 +890,74 @@ fn flow_lua_pre_script() {
     assert!(sc.contains("  hi"), "{sc}");
 }
 
+/// A click on a Lua script error line in the response opens the Scripts tab
+/// on the Lua editor at the error line.
+#[test]
+fn flow_script_error_click_opens_the_lua_editor() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "health");
+    // The Lua post script fails on its third line.
+    h.key("alt+5 enter right right right right down");
+    h.type_text("-- one");
+    h.key("enter");
+    h.type_text("-- two");
+    h.key("enter");
+    h.type_text("error(\"boom\")");
+    h.key("ctrl+enter");
+    h.wait_idle(10);
+    h.key("ctrl+w j alt+4");
+    let sc = h.screen();
+    assert!(
+        sc.contains("request post script:3: boom"),
+        "post error\n{sc}"
+    );
+    let r = h.hit_rect(|hit| matches!(hit, sendito_ui::app::Hit::ScriptError { line: 3, .. }));
+    h.click(r.x + 2, r.y);
+    let t = h.app.tab_mut().must();
+    let scripts = t.ed.tab_names().iter().position(|n| *n == "Scripts").must();
+    assert_eq!(t.req_tab, scripts);
+    assert_eq!(t.ed.script_section, 4);
+    let row =
+        t.ed.text_mut(sendito_ui::tab::Field::ScriptCode)
+            .map(|e| e.cursor.row);
+    assert_eq!(row, Some(2));
+    assert!(matches!(h.app.focus, sendito_ui::app::Focus::ReqBody));
+}
+
+/// A click on a folder script error stays on the pane and says where the
+/// script comes from.
+#[test]
+fn flow_script_error_click_names_a_folder_script() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    let dir = h.app.project.root.join(".sendito/lua");
+    std::fs::create_dir_all(&dir).must();
+    std::fs::write(
+        dir.join("late.lua"),
+        "if request then error('no request') end\n",
+    )
+    .must();
+    open(&mut h, "health");
+    // A trigger script makes the phase run, so the catalog file runs too.
+    h.key("alt+5 enter right right right down");
+    h.type_text("-- trigger");
+    h.key("alt+1");
+    h.key("ctrl+enter");
+    h.wait_idle(10);
+    let r = h.hit_rect(|hit| matches!(hit, sendito_ui::app::Hit::ScriptError { .. }));
+    h.click(r.x + 2, r.y);
+    assert!(
+        h.app
+            .status
+            .as_ref()
+            .is_some_and(|(msg, _, _)| msg.contains("the script comes from folder")),
+        "folder script status\n{:?}",
+        h.app.status
+    );
+    assert_eq!(h.app.tab_mut().must().req_tab, 0);
+}
+
 #[test]
 fn flow_editor_finds_snippet_fields() {
     let mut h = harness(&servers(), 120, 40);

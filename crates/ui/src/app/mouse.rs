@@ -551,6 +551,7 @@ impl App {
             | Hit::TreeFilter
             | Hit::ReqTab(_)
             | Hit::JsonError { .. }
+            | Hit::ScriptError { .. }
             | Hit::Problems
             | Hit::RespTab(_)
             | Hit::RespQuery
@@ -656,6 +657,40 @@ impl App {
                         e.move_to(Pos {
                             row: *line,
                             col: *col,
+                        });
+                    }
+                    self.focus = Focus::ReqBody;
+                }
+            }
+            Hit::ScriptError {
+                origin,
+                section,
+                line,
+            } => {
+                // A folder script has no editor of its own: the status says
+                // where it comes from.
+                if origin != "request" {
+                    self.set_status(
+                        format!("the script comes from folder \"{origin}\""),
+                        StatusKind::Warn,
+                    );
+                    return true;
+                }
+                if let Some(t) = self.tab_mut() {
+                    t.ed.script_section = *section;
+                    for i in 0..t.ed.tab_names().len() {
+                        if let Some(pos) =
+                            t.ed.fields(i).iter().position(|f| *f == Field::ScriptCode)
+                        {
+                            t.req_tab = i;
+                            t.field = pos;
+                            break;
+                        }
+                    }
+                    if let Some(e) = t.ed.text_mut(Field::ScriptCode) {
+                        e.move_to(Pos {
+                            row: line.saturating_sub(1),
+                            col: 0,
                         });
                     }
                     self.focus = Focus::ReqBody;

@@ -4,6 +4,9 @@
 
 ### Quality-of-life
 
+* A click on a Lua script error line in the response opens the Scripts tab on
+  the Lua editor at that line; a script inherited from a folder says where it
+  comes from. Script errors now name the phase: `request pre script:3: boom`.
 * Compare responses with `Ctrl+W D` or `:diff [previous|example|history]`; the
   new **Diff** response tab shows status, time, size, header changes and a
   unified body diff.
