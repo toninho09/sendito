@@ -2,6 +2,7 @@
 //! Files keep milliseconds; only the text in the interface changes.
 
 use std::time::Duration;
+use time::OffsetDateTime;
 
 /// An elapsed time with millisecond precision: `12.345 s`, `1m 05.123 s`,
 /// `1h 02m 05.123 s`.
@@ -18,6 +19,24 @@ pub fn elapsed_text(d: Duration) -> String {
     } else {
         format!("{secs}.{ms:03} s")
     }
+}
+
+/// The age of an RFC 3339 timestamp for a history row: `just now`, `3 min`,
+/// `2 h`. `None` at 24 hours or more, and when the timestamp does not parse.
+pub fn relative_time(ts: &str, now: OffsetDateTime) -> Option<String> {
+    let t = OffsetDateTime::parse(ts, &time::format_description::well_known::Rfc3339).ok()?;
+    let secs = (now - t).whole_seconds();
+    if secs >= 86_400 {
+        return None;
+    }
+    let secs = secs.max(0);
+    Some(if secs < 60 {
+        "just now".to_string()
+    } else if secs < 3600 {
+        format!("{} min", secs / 60)
+    } else {
+        format!("{} h", secs / 3600)
+    })
 }
 
 /// A duration in milliseconds as the largest whole unit: `30000` reads
@@ -81,6 +100,37 @@ mod tests {
         assert_eq!(parse_ms("5 h"), None);
         assert_eq!(parse_ms("1.5s"), None);
         assert_eq!(parse_ms("99999999999999999999"), None);
+    }
+
+    #[test]
+    fn relative_time_shows_the_age_under_a_day() {
+        let now = time::macros::datetime!(2026-11-21 12:00:00 UTC);
+        assert_eq!(
+            relative_time("2026-11-21T11:59:55Z", now).as_deref(),
+            Some("just now")
+        );
+        assert_eq!(
+            relative_time("2026-11-21T11:59:01Z", now).as_deref(),
+            Some("just now")
+        );
+        assert_eq!(
+            relative_time("2026-11-21T11:59:00Z", now).as_deref(),
+            Some("1 min")
+        );
+        assert_eq!(
+            relative_time("2026-11-21T11:57:00Z", now).as_deref(),
+            Some("3 min")
+        );
+        assert_eq!(
+            relative_time("2026-11-21T11:00:00Z", now).as_deref(),
+            Some("1 h")
+        );
+        assert_eq!(
+            relative_time("2026-11-20T12:01:00Z", now).as_deref(),
+            Some("23 h")
+        );
+        assert_eq!(relative_time("2026-11-20T12:00:00Z", now), None);
+        assert_eq!(relative_time("not a time", now), None);
     }
 
     #[test]

@@ -578,6 +578,7 @@ pub(super) fn draw_history(app: &mut App, buf: &mut Buffer, area: Rect, theme: &
         rows = layout(app.history_scroll);
     }
     let h = app.history.as_deref().unwrap_or(&[]);
+    let now = app.now;
     for (idx, ry, heading) in rows {
         let Some(e) = h.get(idx) else { break };
         let y = area.y + ry;
@@ -641,7 +642,8 @@ pub(super) fn draw_history(app: &mut App, buf: &mut Buffer, area: Rect, theme: &
             area.width.saturating_sub(x - area.x),
             sst,
         );
-        let time = e.ts.get(11..19).unwrap_or("").to_string();
+        let time = crate::units::relative_time(&e.ts, now)
+            .unwrap_or_else(|| e.ts.get(11..19).unwrap_or("").to_string());
         // The environment tells apart the same path sent to different servers.
         let env = e
             .env

@@ -965,7 +965,8 @@ Import gaps are listed in [DEBT.md](DEBT.md).
   one row without a border (WebSocket then shows a `WS` badge).
 * **Sidebar**: **Requests** (the tree, with `├ └` connectors, open-in-tab
   accent, filter with `/`, request and folder counts) or **History** (grouped
-  by day, status in colour). It can sit on the right and be resized. While the
+  by day, status in colour; the time is the age, `just now`, `3 min`, `2 h`,
+  and `HH:MM:SS` from 24 h on). It can sit on the right and be resized. While the
   tree scrolls, the folders of the top row stay pinned above the list (at most
   half its height, the last one underlined); a click on a pinned folder
   selects it and scrolls the tree to it (`ui.sticky_folders`).

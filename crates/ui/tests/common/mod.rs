@@ -116,6 +116,11 @@ pub fn demo_collection(dir: &Path, base: &str, grpc: &str) {
     let _ = grpc;
 }
 
+/// The fixed clock of the UI tests, so snapshots do not change with the date.
+fn fixed_now() -> time::OffsetDateTime {
+    time::macros::datetime!(2026-11-21 12:00:00 UTC)
+}
+
 impl Harness {
     pub fn new(w: u16, h: u16) -> Self {
         Self::with(w, h, |d| {
@@ -144,6 +149,7 @@ impl Harness {
             sendito_store::session::load(&sendito_store::session::session_path(dir.path()));
         let mut app = App::new(project, session, rt.handle().clone());
         app.home = Some(dir.path().to_path_buf());
+        app.now = fixed_now();
         // The jq bar filters at each key: the tests do not wait.
         app.jq_debounce = Duration::ZERO;
         let term = Terminal::new(TestBackend::new(w, h)).must();
@@ -167,6 +173,7 @@ impl Harness {
             sendito_store::session::load(&sendito_store::session::session_path(self.dir.path()));
         self.app = App::new(project, session, self.rt.handle().clone());
         self.app.home = Some(self.dir.path().to_path_buf());
+        self.app.now = fixed_now();
         self.app.jq_debounce = Duration::ZERO;
         self.draw();
     }
