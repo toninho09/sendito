@@ -688,6 +688,9 @@ fn flow_history_wheel_scrolls_freely() {
         .collect();
     h.key("f7");
     h.key("ctrl+w h");
+    // f7 and Ctrl+W H load the history file: let that load land, or it
+    // replaces the entries that the test sets.
+    h.settle();
     h.app.history = Some(entries);
     h.draw();
     for _ in 0..75 {
@@ -746,6 +749,9 @@ fn flow_history_filter_scrolls_matches() {
         .collect();
     h.key("f7");
     h.key("ctrl+w h");
+    // f7 and Ctrl+W H load the history file: let that load land, or it
+    // replaces the entries that the test sets.
+    h.settle();
     h.app.history = Some(entries);
     h.app.history_filter.set_text("needle");
     h.app.history_follow = true;
@@ -5239,6 +5245,7 @@ fn flow_theme_picker_applies_the_theme() {
 
 #[test]
 fn flow_theme_editor_previews_cancels_and_saves_a_copy() {
+    use ratatui::style::Color;
     use sendito_ui::overlay::Overlay;
     use sendito_ui::theme::color_toml;
     let mut h = harness(&servers(), 120, 40);
@@ -5256,7 +5263,11 @@ fn flow_theme_editor_previews_cancels_and_saves_a_copy() {
     h.paste("test-copy");
     h.key("tab");
     h.paste("#123456");
-    assert_eq!(color_toml(h.app.theme.bg), "\"#123456\"");
+    // The preview shows the typed color as the terminal shows it: a terminal
+    // without true color gets the nearest 256 color.
+    let mut typed = sendito_ui::theme::Theme::dusk();
+    typed.set_color("bg", Color::Rgb(0x12, 0x34, 0x56));
+    assert_eq!(h.app.theme.bg, typed.for_terminal().bg);
     h.key("ctrl+s");
     assert!(h.screen().contains("Save theme copy"));
     assert!(!dir.join("test-copy.toml").exists());

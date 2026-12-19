@@ -345,12 +345,27 @@ impl Harness {
         }));
     }
 
-    /// Processes pending async messages.
-    pub fn pump(&mut self) {
+    /// Processes pending async messages. Returns how many came.
+    pub fn pump(&mut self) -> usize {
+        let mut n = 0;
         while let Ok(m) = self.app.rx.try_recv() {
             self.app.on_msg(m);
+            n += 1;
         }
         self.draw();
+        n
+    }
+
+    /// Waits until no async message comes for 100 ms: the loads that the last
+    /// commands spawned (history, profiles) have then landed.
+    pub fn settle(&mut self) {
+        let mut idle = std::time::Instant::now();
+        while idle.elapsed() < Duration::from_millis(100) {
+            std::thread::sleep(Duration::from_millis(5));
+            if self.pump() > 0 {
+                idle = std::time::Instant::now();
+            }
+        }
     }
 
     /// Waits until no request is running (or the timeout passes).
