@@ -8,6 +8,8 @@ description = "Sendito request model, variables and scripts"
 
 [dependencies]
 serde_json.workspace = true
+jaq-all.workspace = true
+graphql-parser = "0.4"
 percent-encoding.workspace = true
 base64.workspace = true
 fastrand.workspace = true

@@ -146,7 +146,9 @@ impl App {
                 // Save, New env and Close are on the dialog's buttons.
                 Overlay::Env(e) => {
                     use crate::overlay::env_editor as t;
-                    if e.focus == EnvFocus::Theme {
+                    if e.focus == EnvFocus::Production {
+                        v.extend([("←→".into(), "change".into()), ("↓".into(), "theme".into())]);
+                    } else if e.focus == EnvFocus::Theme {
                         v.extend([
                             ("←→".into(), "change".into()),
                             ("Space".into(), "list".into()),
@@ -292,6 +294,17 @@ impl App {
                         v.push(("f".into(), "switch view".into()));
                     }
                 }
+                Overlay::Problems(_) => v.extend([
+                    ("↑↓".into(), "move".into()),
+                    ("Enter".into(), "jump".into()),
+                    ("Esc".into(), "close".into()),
+                ]),
+                Overlay::WatchOptions(_) => v.extend([
+                    ("↑↓ Tab".into(), "move".into()),
+                    ("←→ Space".into(), "change".into()),
+                    ("Enter".into(), "start watch".into()),
+                    ("Esc".into(), "cancel".into()),
+                ]),
                 Overlay::Help(_) => v.extend([
                     ("type".into(), "search".into()),
                     ("↑↓ PgUp PgDn".into(), "scroll".into()),
@@ -585,9 +598,9 @@ impl App {
                     ]);
                 }
                 // "Alt+1-4" when the four keys differ only in the digit.
-                let (first, last) = (k(self, Action::SubTab1), k(self, Action::SubTab4));
-                let tabs = match (first.strip_suffix('1'), last.strip_suffix('4')) {
-                    (Some(a), Some(b)) if a == b => format!("{first}-4"),
+                let (first, last) = (k(self, Action::SubTab1), k(self, Action::SubTab5));
+                let tabs = match (first.strip_suffix('1'), last.strip_suffix('5')) {
+                    (Some(a), Some(b)) if a == b => format!("{first}-5"),
                     _ => format!("{first}…{last}"),
                 };
                 v.push((tabs, "tabs".into()));

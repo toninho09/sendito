@@ -40,6 +40,8 @@ pub enum Syntax {
     Json,
     /// The key list: "── Section ──" and "  keys  description".
     Help,
+    /// A response diff: `+` added, `-` removed, `~` metadata.
+    Diff,
 }
 
 /// Text with a line index.

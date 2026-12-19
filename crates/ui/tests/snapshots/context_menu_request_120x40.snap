@@ -6,9 +6,11 @@ expression: screen
 │                                 │
 │        ^⏎  send                 │
 │      ^W m  watch                │
+│      ^W D  compare response     │
 │      ^W F  favorite             │
 │      ^W u  copy as curl         │
 │      ^W f  format body          │
+│      ^W /  comment              │
 │      ^W O  edit in $EDITOR      │
 │      ^W K  move to secret       │
 │      ^W *  show secrets         │
@@ -20,6 +22,4 @@ expression: screen
 │      ^W M  new MQTT             │
 │      ^W a  new MCP              │
 │      ^W c  close                │
-│  Alt+Left  back / forward       │
-│ Alt+Right  back / forward       │
- ↑↓ choose   12 more   Esc close ─╯
+ ↑↓ choose   14 more   Esc close ─╯

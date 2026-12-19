@@ -6023,3 +6023,107 @@ fn flow_context_menu_on_a_dialog() {
     assert!(h.app.menu.is_none(), "the palette has no menu");
     assert!(matches!(h.app.overlay, Some(Overlay::Palette(_))));
 }
+
+#[test]
+fn flow_tree_marks_and_clear() {
+    use sendito_ui::app::{Focus, SidebarMode};
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    h.app.focus = Focus::Sidebar;
+    h.app.sidebar_mode = SidebarMode::Tree;
+    assert!(h.app.tree.select_rel("health.toml"));
+    h.key("space");
+    assert!(h.app.tree.marked.contains("health.toml"));
+    h.key("space");
+    assert!(h.app.tree.marked.is_empty());
+    h.key("space");
+    h.key("c");
+    assert!(h.app.tree.marked.is_empty());
+    assert!(h.screen().contains("marks cleared"));
+}
+
+#[test]
+fn flow_watchset_opens_and_starts() {
+    use sendito_ui::overlay::Overlay;
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "health");
+    h.app.run_command("watchset");
+    assert!(matches!(h.app.overlay, Some(Overlay::WatchOptions(_))));
+    h.key("esc");
+    assert!(h.app.overlay.is_none());
+    assert!(h.app.tabs[h.app.active].watch.is_none());
+    h.app.run_command("watchset");
+    h.key("enter");
+    assert!(h.app.overlay.is_none());
+    assert!(h.app.tabs[h.app.active].watch.is_some());
+    h.key("ctrl+w m");
+    assert!(h.app.tabs[h.app.active].watch.is_none());
+}
+
+#[test]
+fn flow_savesnippet_writes_the_selection() {
+    use sendito_ui::overlay::{Overlay, PromptAction};
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "create user");
+    h.key("alt+3");
+    h.key("enter down");
+    h.key("ctrl+a");
+    h.app.run_command("savesnippet check body");
+    assert!(matches!(
+        &h.app.overlay,
+        Some(Overlay::Prompt(p)) if matches!(p.action, PromptAction::SaveSnippet { .. })
+    ));
+    h.key("enter");
+    let path = h.dir.path().join(".sendito/snippets/check body.json");
+    assert!(path.is_file());
+    let text = std::fs::read_to_string(&path).must();
+    assert!(text.contains("\"name\": \"Ana\""), "{text}");
+}
+
+#[test]
+fn flow_problems_lists_an_invalid_json_body() {
+    use sendito_ui::overlay::Overlay;
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "create user");
+    h.key("alt+3");
+    h.key("enter down");
+    h.key("ctrl+a");
+    h.type_text("{\"a\": ");
+    let t = h.app.tab_mut().must();
+    t.diag_due = Some(std::time::Instant::now() - std::time::Duration::from_millis(1));
+    assert!(h.app.tick());
+    let tab = h.app.tab().must();
+    assert!(
+        tab.diagnostics
+            .iter()
+            .any(|d| d.message.contains("invalid JSON")),
+        "{:?}",
+        tab.diagnostics
+    );
+    h.app.run_command("problems");
+    assert!(matches!(h.app.overlay, Some(Overlay::Problems(_))));
+    h.key("esc");
+    assert!(h.app.overlay.is_none());
+}
+
+#[test]
+fn flow_diff_previous_names_both_responses() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "health");
+    h.key("f5");
+    h.wait_idle(10);
+    h.key("f5");
+    h.wait_idle(10);
+    h.app.run_command("diff previous");
+    let t = &h.app.tabs[h.app.active];
+    assert_eq!(t.resp_tab, 4);
+    let sc = h.screen();
+    assert!(
+        sc.contains("previous response") && sc.contains("current response"),
+        "{sc}"
+    );
+}

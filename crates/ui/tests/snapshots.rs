@@ -169,6 +169,7 @@ fn fake_response(h: &mut Harness, body: &str, status: u16) {
         resolved,
         response: Ok(resp),
         doc: Doc::from_bytes(body.as_bytes().to_vec(), Some("application/json")),
+        raw_body: body.as_bytes().to_vec(),
         body_size: body.len() as u64,
         scripts,
         scope_errors: vec![],

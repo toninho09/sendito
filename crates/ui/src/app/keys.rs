@@ -98,6 +98,7 @@ impl App {
     pub(super) fn changed(&mut self) {
         if let Some(t) = self.tab_mut() {
             t.refresh_model();
+            t.diag_due = Some(Instant::now() + Duration::from_millis(300));
         }
         // An edit makes "created …" / "saved …" stale.
         self.clear_transient_status();

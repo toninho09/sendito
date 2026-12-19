@@ -19,7 +19,7 @@ expression: screen
 │                                                                                        │
 │                                                                                        │
 ╰────────────────────────────────────────────────────────────────────────────────────────╯
-╭─ Body  Headers  Timing  Results ──────────────────────────────── 404 Not Found  11 ms ─╮
+╭─ Body  Headers  Timing  Results  Diff ────────────────────────── 404 Not Found  11 ms ─╮
 │ FAIL  Users/get user.toml                                                              │
 │                                                                                        │
 │ 404 Not Found                                                                          │

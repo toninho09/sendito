@@ -36,13 +36,16 @@ mod actions;
 mod ask;
 mod commands;
 mod completion;
+mod diagnostics;
 mod dialogs;
+mod diff;
 mod env;
 mod examples;
 mod external;
 mod external_changes;
 mod folders;
 mod help;
+pub use help::cli_help;
 mod hints;
 mod history;
 mod import_export;
@@ -53,16 +56,20 @@ mod menu;
 mod mouse;
 mod mqtt;
 mod overlay_keys;
+mod profiles;
 mod query;
 mod run_tab;
 mod schema;
+mod search;
 mod send;
 mod settings;
+mod snippets;
 mod sse;
 mod text;
 mod theme_editor;
 mod tree_ops;
 mod visited;
+mod watch;
 
 pub use folders::folder_label;
 pub(crate) use history::history_window_start;
@@ -142,6 +149,8 @@ pub enum Hit {
         line: usize,
         col: usize,
     },
+    /// The problems indicator in the request pane border.
+    Problems,
     /// One option of a choice field drawn as chips (the body type).
     ChoiceOption {
         field: usize,
@@ -237,6 +246,8 @@ pub enum OverlayHit {
     EnvDotenv,
     /// The Theme line of the environment editor.
     EnvTheme,
+    /// The Production line of the environment editor.
+    EnvProduction,
     /// An entry of a record editor's list; the last is the "new" row.
     RecList(usize),
     /// A form field of a record editor, by its index in `visible()`.
@@ -401,6 +412,14 @@ pub enum AppMsg {
         job: u64,
         result: Result<CookiesOutcome, String>,
     },
+    /// The execution profiles loaded from disk.
+    Profiles(Vec<sendito_store::profile::ProfileEntry>),
+    /// Full-text search results for the palette.
+    Search {
+        seq: u64,
+        hits: Vec<crate::search::SearchHit>,
+        index: Option<std::sync::Arc<crate::search::SearchIndex>>,
+    },
     /// The result of the record editor's connection test: the number of
     /// tools, or why the listing failed.
     McpTest {
@@ -471,6 +490,7 @@ pub enum ScopeThen {
         name: String,
         path: Option<String>,
         from_watch: bool,
+        production_allowed: bool,
     },
     Grpc {
         tab: u64,
@@ -553,6 +573,15 @@ pub struct App {
     pub tree: TreeState,
     pub sidebar_mode: SidebarMode,
     pub history: Option<Vec<HistoryEntry>>,
+    /// Execution profile samples of the collection, oldest first.
+    pub profiles: Vec<sendito_store::profile::ProfileEntry>,
+    /// Full-text search state of the palette.
+    pub search_hits: Vec<crate::search::SearchHit>,
+    search_index: Option<std::sync::Arc<crate::search::SearchIndex>>,
+    search_seq: u64,
+    search_due: Option<Instant>,
+    search_query: String,
+    search_job: Option<tokio::task::JoinHandle<()>>,
     pub history_sel: usize,
     pub history_scroll: usize,
     pub history_filter: TextEditor,
@@ -565,6 +594,8 @@ pub struct App {
     pub layout: Layout,
     pub zoom: bool,
     pub active_env: Option<String>,
+    /// The active environment is marked production.
+    pub active_env_production: bool,
     pub env_list: Vec<String>,
     pub runtime: BTreeMap<String, VarValue>,
     pub names: Scope,
@@ -629,6 +660,8 @@ pub struct App {
     /// Set by "Send anyway" in the "Secrets not loaded" dialog, for the next
     /// send only.
     secrets_ok: bool,
+    /// A production confirmation was just accepted for the next send.
+    production_ok: bool,
     /// The `$prompt` / `$select` questions of a send, while they are asked.
     asks: Option<ask::Asks>,
     /// The answers of the last questions, for the next send of that tab only.
@@ -713,6 +746,9 @@ impl App {
         let tree = TreeState::new(root, session.expanded.clone(), session.favorites.clone());
         let env_list = project.envs.list();
         let active_env = session.active_env.clone().filter(|e| env_list.contains(e));
+        let active_env_production = active_env
+            .as_deref()
+            .is_some_and(|e| project.envs.is_production(e));
         let runtime: BTreeMap<String, VarValue> = session
             .runtime_vars
             .iter()
@@ -723,14 +759,7 @@ impl App {
             sendito_store::lua_lib::stamp(&project.envs.lua_dirs),
             Instant::now(),
         );
-        let stamps = {
-            let mut config = vec![sendito_store::config::project_path(&project.root)];
-            config.extend(project.global_config.iter().cloned());
-            (
-                sendito_store::watch::now(&project.coll, &config, &project.theme_dirs),
-                Instant::now(),
-            )
-        };
+        let stamps = (external_changes::watch_stamps(&project), Instant::now());
         let (tx, rx) = mpsc::unbounded_channel();
         let icons = crate::icons::Icons::by_name(&project.config.ui.icons);
         let mut app = App {
@@ -748,6 +777,13 @@ impl App {
             tree,
             sidebar_mode: SidebarMode::Tree,
             history: None,
+            profiles: Vec::new(),
+            search_hits: Vec::new(),
+            search_index: None,
+            search_seq: 0,
+            search_due: None,
+            search_query: String::new(),
+            search_job: None,
             history_sel: 0,
             history_scroll: 0,
             history_filter: TextEditor::single("").with_placeholder("filter history"),
@@ -757,6 +793,7 @@ impl App {
             focus: Focus::Sidebar,
             layout: session.layout.clone(),
             zoom: false,
+            active_env_production,
             active_env,
             env_list,
             runtime,
@@ -803,6 +840,7 @@ impl App {
             size: (80, 24),
             parked_env: None,
             secrets_ok: false,
+            production_ok: false,
             asks: None,
             answers: None,
             prompt_values: session.prompt_values.clone(),
@@ -821,12 +859,12 @@ impl App {
         warnings.extend(app.apply_env_theme());
         app.load_folders();
         app.restore_tabs(&session);
+        if app.project.config.history.enabled {
+            app.load_history();
+            app.load_profiles();
+        }
         if app.tabs.is_empty() {
             app.focus = Focus::Sidebar;
-            // The start screen lists the most recent requests.
-            if app.project.config.history.enabled {
-                app.load_history();
-            }
         }
         if !warnings.is_empty() {
             app.set_status(warnings.join(" · "), StatusKind::Warn);
@@ -988,6 +1026,8 @@ impl App {
             self.status = None;
         }
         let ran = self.run_due_queries() || expired;
+        let diag = self.run_due_diagnostics(Instant::now());
+        let searched = self.run_search_due(Instant::now());
         if self.reload_lua_catalog() || self.reload_external_changes() {
             return true;
         }
@@ -1056,7 +1096,7 @@ impl App {
             }
             changed = true;
         }
-        changed || ran
+        changed || ran || diag || searched
     }
 
     /// Runs the jq bar text whose typing pause ended. Returns whether one ran.
@@ -1127,11 +1167,44 @@ impl App {
             );
             return;
         }
-        tab.watch = Some(Watch::new(Duration::from_secs(s)));
+        let needs = self.active_env_production
+            && sendito_core::fingerprint::needs_production_confirmation(&tab.model);
+        if needs {
+            let env = self.active_env.clone().unwrap_or_default();
+            let message = format!(
+                "Watch {} in environment \"{env}\" marked production? Each repeat will send it.",
+                tab.badge()
+            );
+            self.overlay = Some(Overlay::Confirm(Confirm::new(
+                "Production environment",
+                message,
+                vec!["Start watch".into(), "Cancel".into()],
+                ConfirmAction::StartWatch {
+                    seconds: s,
+                    options: crate::tab::WatchOptions::default(),
+                },
+            )));
+            return;
+        }
+        self.start_watch(s, crate::tab::WatchOptions::default(), false);
+    }
+
+    pub(super) fn start_watch(
+        &mut self,
+        seconds: u64,
+        options: crate::tab::WatchOptions,
+        production_confirmed: bool,
+    ) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let mut watch = Watch::with_options(Duration::from_secs(seconds), options);
+        watch.production_confirmed = production_confirmed;
+        tab.watch = Some(watch);
         let key = self.keymap.hint(Action::WatchToggle, self.vim);
         self.set_status(
             format!(
-                "watch on: sending every {s} s until {key}, cancel, close or change environment"
+                "watch on: sending every {seconds} s until {key}, cancel, close or change environment"
             ),
             StatusKind::Ok,
         );

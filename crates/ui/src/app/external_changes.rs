@@ -3,6 +3,28 @@
 
 use super::*;
 
+/// The stamps of the files that Sendito reads and does not write itself.
+pub(super) fn watch_stamps(project: &crate::runner::Project) -> sendito_store::watch::Stamps {
+    let mut config = vec![
+        sendito_store::config::project_path(&project.root),
+        project.root.join(".sendito").join("collection.toml"),
+    ];
+    config.extend(project.global_config.iter().cloned());
+    if let Ok(rd) = std::fs::read_dir(project.envs.env_dir()) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "toml")
+                && !p
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+            {
+                config.push(p);
+            }
+        }
+    }
+    sendito_store::watch::now(&project.coll, &config, &project.theme_dirs)
+}
+
 impl App {
     /// Reads again what changed on disk, at most every 2 seconds. Returns
     /// whether something was reloaded.
@@ -28,11 +50,8 @@ impl App {
         reloaded
     }
 
-    /// The stamps of the files that Sendito reads and does not write itself.
     fn read_stamps(&self) -> sendito_store::watch::Stamps {
-        let mut config = vec![sendito_store::config::project_path(&self.project.root)];
-        config.extend(self.project.global_config.iter().cloned());
-        sendito_store::watch::now(&self.project.coll, &config, &self.project.theme_dirs)
+        watch_stamps(&self.project)
     }
 
     /// Notes what is on disk now, after a write by Sendito itself, so that
@@ -143,6 +162,10 @@ impl App {
         let problems = self.project.apply_config();
         self.rescan();
         self.refresh_names();
+        self.active_env_production = self
+            .active_env
+            .as_deref()
+            .is_some_and(|e| self.project.envs.is_production(e));
         let (keymap, kw) = Keymap::defaults().with_overrides(&self.project.config.keymap);
         self.keymap = keymap;
         let vim = self.project.config.ui.vim_mode;

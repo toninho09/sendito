@@ -25,7 +25,23 @@ pub enum ConfirmAction {
     },
     /// Send although a secret did not load (its `{{name}}` goes out as typed).
     SendMissingSecrets,
+    /// Production confirmation: 0 = send, 1 = cancel.
+    SendProduction {
+        confirmed: bool,
+        from_watch: bool,
+    },
+    /// Production confirmation before a new watch: 0 = start, 1 = cancel.
+    StartWatch {
+        seconds: u64,
+        options: crate::tab::WatchOptions,
+    },
+    /// Production confirmation before a run tab: 0 = start, 1 = cancel.
+    StartRun {
+        tab: u64,
+    },
     Delete(String),
+    /// Delete several marked paths (one confirm).
+    DeleteMany(Vec<String>),
     Quit,
     /// Close tab: button 0 = save, 1 = discard.
     CloseTab(u64),
@@ -93,6 +109,11 @@ pub enum PromptAction {
     MoveToSecret(crate::tab::Field),
     /// The value of a `$prompt` for the send that asks it.
     SendValue,
+    /// Save selected text as a snippet; the input is the name, the choices
+    /// are the language and the scope.
+    SaveSnippet {
+        body: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,6 +124,8 @@ pub enum PickAction {
     McpServer,
     McpTool,
     MoveTo(String),
+    /// Move several marked paths to the folder named by the item detail.
+    MoveMany(Vec<String>),
     Choice(crate::tab::Field),
     RequestKind,
     /// Moving the selection shows the theme (not saved); Enter applies and
@@ -120,6 +143,16 @@ pub enum PickAction {
     },
     /// Show a saved example of the active request.
     Example,
+    /// Pick the source of a response diff: previous, example, history.
+    DiffSource,
+    /// Pick a saved example to compare with the current response.
+    DiffExample,
+    /// Pick a history entry to compare with the current response. `entries`
+    /// maps item index to (history index, ts, target) so a reload cannot
+    /// change the chosen entry.
+    DiffHistory {
+        entries: Vec<(usize, String, String)>,
+    },
     /// The OAuth identity of the request's auth; the last item opens the
     /// OAuth editor with a new identity.
     OAuthIdentity,
@@ -431,6 +464,50 @@ pub enum Overlay {
     Keymap(crate::keymap_editor::KeymapEditor),
     Import(Import),
     Report(Report),
+    Problems(ProblemsView),
+    WatchOptions(WatchOptionsView),
+}
+
+/// The watch options dialog.
+pub struct WatchOptionsView {
+    pub interval_idx: usize,
+    pub stop_on_error: bool,
+    pub stop_on_status_change: bool,
+    pub stop_on_body_change: bool,
+    pub when: TextEditor,
+    pub when_jq: TextEditor,
+    pub focus: usize,
+    pub error: Option<String>,
+}
+
+/// The interval choices of the watch options dialog.
+pub const WATCH_INTERVALS: [u64; 6] = [1, 2, 5, 10, 30, 60];
+
+impl WatchOptionsView {
+    pub fn new(interval_s: u64, opts: &crate::tab::WatchOptions) -> Self {
+        let interval_idx = WATCH_INTERVALS
+            .iter()
+            .position(|s| *s == interval_s)
+            .unwrap_or(2);
+        Self {
+            interval_idx,
+            stop_on_error: opts.stop_on_error,
+            stop_on_status_change: opts.stop_on_status_change,
+            stop_on_body_change: opts.stop_on_body_change,
+            when: TextEditor::single(&opts.when)
+                .with_placeholder("status eq 200 · jsonpath $.x eq y · changed"),
+            when_jq: TextEditor::single(&opts.when_jq).with_placeholder(".state == \"done\""),
+            focus: 0,
+            error: None,
+        }
+    }
+}
+
+/// The list of local diagnostics of a tab.
+pub struct ProblemsView {
+    pub tab_id: u64,
+    pub items: Vec<crate::diagnostics::Diagnostic>,
+    pub sel: usize,
 }
 
 #[cfg(test)]

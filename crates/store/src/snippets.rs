@@ -103,6 +103,81 @@ pub fn parse(mut body: &str) -> Result<Vec<Segment<'_>>, String> {
     Ok(out)
 }
 
+/// Where a new snippet is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnippetScope {
+    Project,
+    Global,
+}
+
+fn valid_name(name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("snippet name is empty".into());
+    }
+    if name.len() > 200 {
+        return Err("snippet name is too long".into());
+    }
+    if name.starts_with('.') || name.contains('/') || name.contains('\\') || name.contains("..") {
+        return Err("snippet name cannot start with '.' or contain /, \\ or ..".into());
+    }
+    if name.chars().any(|c| c.is_control()) {
+        return Err("snippet name has a control character".into());
+    }
+    Ok(())
+}
+
+fn valid_lang(lang: &str) -> Result<String, String> {
+    let lang = lang.trim().to_ascii_lowercase();
+    if lang.is_empty() {
+        return Err("snippet language is empty".into());
+    }
+    if !lang
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err("snippet language must use letters, digits, _ or -".into());
+    }
+    Ok(lang)
+}
+
+/// Writes a new snippet file. Existing files are refused.
+pub fn save(
+    global_config: Option<&Path>,
+    root: &Path,
+    scope: SnippetScope,
+    name: &str,
+    lang: &str,
+    body: &str,
+) -> Result<PathBuf, String> {
+    let name = name.trim();
+    valid_name(name)?;
+    let lang = valid_lang(lang)?;
+    let dir = match scope {
+        SnippetScope::Project => root.join(META_DIR).join("snippets"),
+        SnippetScope::Global => global_config
+            .and_then(Path::parent)
+            .map(|dir| dir.join("snippets"))
+            .ok_or_else(|| "no global config directory".to_string())?,
+    };
+    let path = dir.join(format!("{name}.{lang}"));
+    if path.exists() {
+        return Err(format!("snippet {name}.{lang} already exists"));
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let result = crate::fsio::with_dir_lock(&dir, || {
+        if path.exists() {
+            return Err(crate::StoreError::Exists(path.clone()));
+        }
+        crate::fsio::write_atomic(&path, body.as_bytes())
+    });
+    match result {
+        Ok(()) => Ok(path),
+        Err(crate::StoreError::Exists(_)) => Err(format!("snippet {name}.{lang} already exists")),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,5 +199,26 @@ mod tests {
             ]
         );
         assert!(parse("${1:missing").is_err());
+    }
+    #[test]
+    fn save_refuses_bad_names_and_existing_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join(".sendito")).unwrap();
+        let p = save(
+            None,
+            root,
+            SnippetScope::Project,
+            "my query",
+            "JSON",
+            "select 1",
+        )
+        .unwrap();
+        assert!(p.ends_with(".sendito/snippets/my query.json"));
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "select 1");
+        assert!(save(None, root, SnippetScope::Project, "my query", "json", "x").is_err());
+        assert!(save(None, root, SnippetScope::Global, "a", "json", "x").is_err());
+        assert!(save(None, root, SnippetScope::Project, "../x", "json", "x").is_err());
+        assert!(save(None, root, SnippetScope::Project, "x", "j/son", "x").is_err());
     }
 }

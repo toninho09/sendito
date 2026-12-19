@@ -18,6 +18,7 @@ mod args;
 mod ask;
 mod auth;
 mod convert;
+mod inspect;
 mod meta;
 mod mqtt;
 mod project;
@@ -26,15 +27,18 @@ mod run;
 mod serve;
 mod sse;
 mod theme;
+mod watch;
 
 pub(crate) use args::*;
 pub(crate) use auth::*;
 pub(crate) use convert::*;
+pub(crate) use inspect::*;
 pub(crate) use meta::*;
 pub(crate) use project::*;
 pub(crate) use run::*;
 pub(crate) use serve::{ServeFlags, serve};
 pub(crate) use theme::*;
+pub(crate) use watch::*;
 
 /// The body of [`fail!`] and [`warn!`].
 pub(crate) fn say(level: &str, prefix: &str, msg: std::fmt::Arguments<'_>) {

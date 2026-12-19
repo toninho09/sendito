@@ -82,6 +82,8 @@ pub(super) fn draw_overlay(
         Overlay::Keymap(e) => draw_keymap(app, buf, frame, &is_def, e, &mut cursor),
         Overlay::Import(i) => draw_import(app, buf, frame, &is_def, i, &mut cursor),
         Overlay::Report(rep) => draw_report(app, buf, frame, rep),
+        Overlay::Problems(p) => draw_problems(app, buf, frame, p),
+        Overlay::WatchOptions(v) => draw_watch_options(app, buf, frame, &is_def, v, &mut cursor),
     }
     app.overlay = Some(ov);
     cursor

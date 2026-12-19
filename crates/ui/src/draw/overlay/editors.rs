@@ -68,6 +68,9 @@ pub(super) fn draw_env(
         Some(t::DOTENV) => {
             "dotenv: read from the .env file above. Value: its key, or empty to use the variable name.".into()
         }
+        _ if e.focus == EnvFocus::Production => {
+            "production: mutating HTTP requests ask for confirmation and every send is written to .sendito/audit.jsonl.".into()
+        }
         _ if e.focus == EnvFocus::Theme => {
             "theme: the app shows it while this environment is active. ← → change it; Space or Enter lists the themes.".into()
         }
@@ -92,6 +95,27 @@ pub(super) fn draw_env(
     let buttons: Vec<&str> = labels_btn.iter().map(String::as_str).collect();
     let has_theme = e.has_theme();
     let mut heads = Vec::new();
+    if e.has_production() {
+        heads.push(Head {
+            label: "Production",
+            input: HeadInput::Choice {
+                value: if e.production {
+                    "‹ On ›".to_string()
+                } else {
+                    "‹ Off ›".to_string()
+                },
+                theme: app.theme.clone(),
+            },
+            focused: e.focus == EnvFocus::Production,
+            status: if e.production {
+                "mutating requests ask; every send is audited"
+            } else {
+                "normal environment"
+            },
+            problem: None,
+            hit: OverlayHit::EnvProduction,
+        });
+    }
     if has_theme {
         let names = app.themes.names();
         let base = app.project.config.ui.theme.clone();

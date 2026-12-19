@@ -102,6 +102,9 @@ Sends a request without the UI, or runs every request in a folder.
 | `--delay <ms>` | Wait between two requests (folder runs only; default 0) |
 | `--data <file>` | Run once per row of a data file: CSV with the variable names in the first line, or a JSON array of objects (`.json`). Not with `--repeat` |
 | `--prompt <label>=<value>` | The value of a `$prompt` or `$select` with that label; repeat it for several labels. Without it, a terminal asks; with no terminal the request is not sent (exit 3) |
+| `--allow-production` | Permit mutating HTTP requests (`POST`, `PUT`, `PATCH`, `DELETE`) in an environment marked `production`; without it they are refused (exit 3) before anything runs |
+| `--only-failed <file>` | Folder runs only: rerun only requests whose `outcome` is not `pass` in a JSON report; not with `--data` or `--repeat` |
+| `--changed[=REF]` | Folder runs only: run only requests changed since `REF` (default `HEAD`, including untracked, changed `folder.toml` folders and changed active environment/config); use `--changed=REF` for a `REF` other than `HEAD`; not for a single request |
 
 One request: the response body goes to **stdout**, and the status, timing,
 assertion and test results go to **stderr**, with the Lua script output as
@@ -253,6 +256,65 @@ token): the sentence with the setting to change.
 
 ---
 
+## `sendito watch <request>`
+
+Repeats one HTTP request on an interval and tests a condition after each send.
+Requires `--when`, `--when-jq` or both (AND). `--when` uses the assertion
+sources and operators: `status eq 200`, `jsonpath $.state eq done`,
+`header X-Token contains abc`, `time total gt 500`, `size body lt 1024`,
+`xpath ...`, `regex ...`, `cookie ...` or `changed`. `--when-jq` is a jq
+expression that must return `true` or `false` (other types are an error).
+
+| Flag | Meaning |
+|---|---|
+| `--env <name>` | Environment to resolve variables with |
+| `--interval <seconds>` | Seconds between sends (default: the watch interval setting, 5) |
+| `--when <expr>` | Assertion condition; `changed` compares with the previous response |
+| `--when-jq <expr>` | jq condition on the response body |
+| `--exec <command>` | Run `sh -c <command>` when the condition goes from false to true |
+| `--exit-on-match` | Exit 0 on the first match, after `--exec` |
+| `--allow-production` | Allow a mutating request in a production environment |
+| `--allow-unresolved` | Send with unresolved variables |
+| `--prompt <label>=<value>` | Answer a `$prompt`/`$select` once for all repeats |
+
+Each successful send prints one line to stdout:
+`<RFC3339>\t<status>\t<ms>ms\t<match|no match>`. Errors go to stderr; three
+consecutive failures stop with exit 2. SIGINT/SIGTERM stop with exit 0. The
+`--exec` command gets `SENDITO_WATCH_STATUS`, `SENDITO_WATCH_TIME_MS`,
+`SENDITO_WATCH_SIZE`, `SENDITO_WATCH_PATH` and `SENDITO_WATCH_ENV`; its stdout
+and stderr go to stderr, and a failed command does not stop the watch. Watch
+never writes history or profiles; on a production environment it writes the
+audit log. Only HTTP requests are accepted.
+
+---
+
+## `sendito list [PATH] [--json]`
+
+Lists the requests of a collection in tree order, one `<path>\t<badge>\t<name>`
+line each. With `--json`, prints one JSON object with the collection name and
+root, `requests` (`path`, `name`, `badge`, `description`), `folders` (`path`,
+`name`, `description`) and `environments` (`name`, `production`,
+`variable_count`, no secret values).
+
+---
+
+## `sendito show <request> [--env NAME] [--json]`
+
+Shows a request's path, kind, badge, name, description, folder chain and
+canonical TOML without sending it or resolving variables. `--env` validates
+that the environment exists. `--json` prints those fields as one object.
+
+---
+
+## `sendito help [TOPIC]`
+
+Prints one section of the in-app help as plain text, or lists the section names
+when TOPIC is omitted. The topic matching is the same as `:help`: a name prefix
+first, then a name containing the text, then the section that mentions the
+word most. An unknown topic exits with code 3.
+
+---
+
 ## `sendito curl <request>`
 
 Prints the request as a `curl` command.
@@ -387,6 +449,7 @@ directory without `.sendito/` above it is an error (exit `3`).
 | `--no-send` | Offer no tool that sends a request (`run_request`, `run_folder`, `send_request`) |
 | `--no-history` | Do not record the sends in the history |
 | `--no-cookies` | Do not read or write the cookie jar |
+| `--allow-production` | Permit mutating HTTP requests in an environment marked `production` |
 
 ```sh
 claude mcp add sendito -- sendito serve ~/api-collection --env local

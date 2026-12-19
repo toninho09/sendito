@@ -1,5 +1,6 @@
 //! On-disk storage for Sendito collections. See FORMAT.md for the file formats.
 
+pub mod audit;
 pub mod collection;
 pub mod config;
 pub mod cookies;
@@ -11,6 +12,7 @@ mod fsio;
 pub mod history;
 pub mod init;
 pub mod lua_lib;
+pub mod profile;
 pub mod request_file;
 pub mod session;
 pub mod snippets;

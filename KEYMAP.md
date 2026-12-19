@@ -22,6 +22,7 @@ sidebar elsewhere (`Ctrl+W b` toggles it everywhere).
 | `cancel` | `Ctrl+W x` | `Ctrl+W x` | Cancel the running request or stream |
 | `end_stream` | `Ctrl+W d` | `Ctrl+W d` | Finish sending on a client/bidi stream (half-close) |
 | `watch` | `Ctrl+W m` | `Ctrl+W m` | Re-send the active request on an interval (watch) |
+| `compare_response` | `Ctrl+W D` | `Ctrl+W D` | Compare the response with a previous response, example or history entry |
 | `save` | `Ctrl+S`, `Ctrl+W s` | `Ctrl+S`, `Ctrl+W s` | Save the request to its file (asks for a name if new) |
 | `quit` | `Ctrl+W q`, `Ctrl+Q` | `Ctrl+W q`, `Ctrl+Q` | Quit Sendito |
 | `new_request` | `Ctrl+N`, `Ctrl+W t` | `Ctrl+N`, `Ctrl+W t` | Open a new unsaved HTTP request tab |
@@ -63,6 +64,7 @@ sidebar elsewhere (`Ctrl+W b` toggles it everywhere).
 | `import` | `Ctrl+W i` | `Ctrl+W i` | Import a collection or a curl command |
 | `export_curl` | `Ctrl+W u` | `Ctrl+W u` | Copy the request as curl (secrets stay {{placeholders}}) |
 | `format_body` | `Ctrl+W f` | `Ctrl+W f` | Pretty-print the JSON body / message |
+| `comment` | `Ctrl+W /` | `Ctrl+W /` | Comment or uncomment the selected lines |
 | `external_edit` | `Ctrl+W O` | `Ctrl+W O` | Edit the focused text in $VISUAL or $EDITOR |
 | `move_to_secret` | `Ctrl+W K` | `Ctrl+W K` | Move the plain value of the focused credential field into an environment secret |
 | `reveal_secrets` | `Ctrl+W *` | `Ctrl+W *` | Show or hide credentials typed as plain text (with Hide plain secrets on) |
@@ -90,6 +92,8 @@ sidebar elsewhere (`Ctrl+W b` toggles it everywhere).
 | `tree_delete` | `Delete`, `x` | `Delete`, `x` | Delete the selected item (asks first) |
 | `tree_move` | `m` | `m` | Move the selected item to another folder |
 | `tree_filter` | `/` | `/` | Filter the tree by name |
+| `tree_toggle_mark` | `Space` | `Space` | Mark or unmark the selected tree item for bulk actions |
+| `tree_clear_marks` | `c` | `c` | Clear the marked tree items |
 | `toggle_favorite` | `f` | `f` | Add or remove the request from the favorites |
 | `up` | `Up` | `k`, `Up` | Move up |
 | `down` | `Down` | `j`, `Down` | Move down |
@@ -276,6 +280,11 @@ Typed in the command palette (`Ctrl+P`, or `:` in vim normal mode).
 | `:authtype` | Choose the auth type of the request |
 | `:grpcmethod` | Choose the gRPC service and method |
 | `:rescan` | Read the collection from disk again |
+| `:diff [previous|example|history]` | Compare the response with a previous response, a saved example or a history entry |
+| `:watchset` | Open the watch options: interval, stop conditions and condition expressions |
+| `:problems` | List the local problems of the request |
+| `:comment` | Comment or uncomment the selected lines |
+| `:savesnippet [name]` | Save the selected text as a snippet (project or global) |
 | `:saveexample [name]` | Save the response on screen as an example of the request |
 | `:examples` | List the request's saved examples and show one (:examples delete \<name> deletes) |
 | `:folder` | Edit the settings of the active request's folder (headers, auth, variables, scripts) |

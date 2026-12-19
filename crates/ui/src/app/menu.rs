@@ -102,12 +102,16 @@ impl App {
         let in_tree = self.focus == Focus::Sidebar && self.sidebar_mode == SidebarMode::Tree;
         match a {
             // The tree commands that need a selected row.
-            TreeOpen | TreeExpand | TreeCollapse | TreeRename | TreeDuplicate | TreeDelete
-            | TreeMove => self.tree.selected_row().is_some(),
+            TreeOpen | TreeExpand | TreeCollapse | TreeRename => self.tree.selected_row().is_some(),
+            TreeDuplicate | TreeDelete | TreeMove | TreeToggleMark => {
+                self.tree.selected_row().is_some() || !self.tree.marked.is_empty()
+            }
+            TreeClearMarks => !self.tree.marked.is_empty(),
             // A favorite is a request of the tree, or the request of the tab.
             ToggleFavorite => {
                 if in_tree {
                     self.tree.selected_row().is_some_and(|r| !r.is_folder())
+                        || !self.tree.marked.is_empty()
                 } else {
                     tab.is_some_and(|t| t.folder.is_none() && t.path.is_some())
                 }
@@ -139,7 +143,11 @@ impl App {
             // The watch repeats HTTP requests; it is always turned off here.
             WatchToggle => tab
                 .is_some_and(|t| t.run.is_none() && (t.watch.is_some() || t.ed.kind == Kind::Http)),
-            ExportCurl | FormatBody | ExternalEdit | MoveToSecret => {
+            ExportCurl => {
+                (in_tree && !self.tree.marked.is_empty())
+                    || tab.is_some_and(|t| t.run.is_none() && t.folder.is_none())
+            }
+            FormatBody | ExternalEdit | MoveToSecret => {
                 tab.is_some_and(|t| t.run.is_none() && t.folder.is_none())
             }
             // "Pick value" picks an MCP server, an MCP tool or an OAuth identity.
@@ -287,7 +295,9 @@ impl App {
             | Overlay::Settings(_)
             | Overlay::Confirm(_)
             | Overlay::Picker(_)
-            | Overlay::Report(_) => None,
+            | Overlay::Report(_)
+            | Overlay::Problems(_)
+            | Overlay::WatchOptions(_) => None,
         }
     }
 

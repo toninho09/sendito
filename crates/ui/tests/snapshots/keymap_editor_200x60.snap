@@ -10,6 +10,7 @@ expression: screen
 │   Cancel the running request or stream                         Ctrl+W x                                    ┃
 │   Finish sending on a client/bidi stream (half-close)          Ctrl+W d                                    ┃
 │   Re-send the active request on an interval (watch)            Ctrl+W m                                    ┃
+│   Compare the response with a previous response, example or …  Ctrl+W D                                    ┃
 │   Save the request to its file (asks for a name if new)        Ctrl+S, Ctrl+W s                            ┃
 │   Quit Sendito                                                 Ctrl+W q, Ctrl+Q                            ┃
 │   Open a new unsaved HTTP request tab                          Ctrl+N, Ctrl+W t                            ┃
@@ -22,7 +23,7 @@ expression: screen
 │   Next open request tab                                        Ctrl+W n, Ctrl+PageDown                     ┃
 │   Previous open request tab                                    Ctrl+W p, Ctrl+PageUp                       ┃
 │   Go back to the tab you were on before                        Alt+Left                                    ┃
-│   Go forward to the tab you came back from                     Alt+Right                                   ┃
+│   Go forward to the tab you came back from                     Alt+Right                                   │
 │   Pin or unpin the current tab (pinned tabs stay first)        Ctrl+W P                                    │
 │   Focus the pane to the left                                   Ctrl+W h, Ctrl+W Left                       │
 │   Focus the pane below                                         Ctrl+W j, Ctrl+W Down                       │
@@ -50,9 +51,8 @@ expression: screen
 │   Import a collection or a curl command                        Ctrl+W i                                    │
 │   Copy the request as curl (secrets stay {{placeholders}})     Ctrl+W u                                    │
 │   Pretty-print the JSON body / message                         Ctrl+W f                                    │
+│   Comment or uncomment the selected lines                      Ctrl+W /                                    │
 │   Edit the focused text in $VISUAL or $EDITOR                  Ctrl+W O                                    │
-│   Move the plain value of the focused credential field into …  Ctrl+W K                                    │
-│   Show or hide credentials typed as plain text (with Hide pl…  Ctrl+W *                                    │
 │                                                                                                            │
 │ Enter records new keys, Ctrl+A adds one, Del restores the default. Tab: all: both editing modes.           │
 │                                                                                                            │

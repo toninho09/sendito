@@ -212,6 +212,8 @@ pub struct Response {
     /// Where a response read from disk comes from; `None` for a response
     /// that was received.
     pub stored: Option<Stored>,
+    /// The response comparison shown in the Diff tab.
+    pub diff: crate::diff::DiffView,
 }
 
 /// A response read from disk instead of received.
@@ -263,6 +265,7 @@ impl Response {
             stream_sel: None,
             http_head: None,
             stored: None,
+            diff: crate::diff::DiffView::default(),
         }
     }
 
@@ -697,6 +700,7 @@ impl Response {
             0 => &mut self.body,
             1 => &mut self.headers,
             2 => &mut self.timing,
+            4 => &mut self.diff.viewer,
             _ => &mut self.messages,
         }
     }

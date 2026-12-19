@@ -2,7 +2,7 @@
 source: crates/ui/tests/snapshots.rs
 expression: screen
 ---
- sendito   GET list users ×    +                                     ● local ▾   F1  help   Ctrl+P  menu   Ctrl+Q  quit
+ sendito   GET list users 200 14 ms ×    +                           ● local ▾   F1  help   Ctrl+P  menu   Ctrl+Q  quit
 ╭ Requests  History ─────────╮╭ HTTP ──────────────────────────────────────────────────────────────────────────────────╮
 │▸ Orders/                   ││  GET    ▾  ▍{{base_url}}/users                                             ▶ Send  ^⏎  │
 │▾ Users/                    │╰────────────────────────────────────────────────────────────────────────────────────────╯
@@ -20,25 +20,25 @@ expression: screen
 │                            ││                                                                                        │
 │                            ││                                                                                        │
 │                            ││                                                                                        │
-│                            ││                                                                                        │
-│                    ╭─ ^W ───────────────────────────────────────────────────────────────────────────────────────────╮│
-│                    │                                                                                                │
-│                    │  Request              Tabs                   Focus & layout              Open                  │
-│                    │  e  send              t  new HTTP            h j k l  focus              v  environment        │
-│                    │  m  watch             g  new gRPC            w W  next / previous pane   V  edit environments  │
-│                    │  F  favorite          y  new WebSocket       ] [  pane tab               S  MCP servers        │
-│                    │  u  copy as curl      E  new SSE             b  sidebar                  r  history            │
-│                    │  f  format body       M  new MQTT            z  zoom                     i  import             │
-│                    │  O  edit in $EDITOR   a  new MCP             > <  sidebar width                                │
-│                    │  K  move to secret    c  close               + -  split height                                 │
-│                    │  *  show secrets      n p  next / previous                                                     │
-│                    │                       P  pin                                                                   │
-│                    │                                                                                                │
-│                    │  App                                                                                           │
-│                    │  q  quit                                                                                       │
-│                    │  ?  help                                                                                       │
-│                    │  Space  pane commands                                                                          │
-│                    │  ,  settings                                                                                   │
-│                    │                                                                                                │
-╰─── 6 requests · 2 f╰─────────────────────────────────────────────────────────────────────────────────── Esc cancel ─╯
+│                   ╭─ ^W ────────────────────────────────────────────────────────────────────────────────────────────╮│
+│                   │                                                                                                 │
+│                   │  Request               Tabs                   Focus & layout              Open                  │
+│                   │  e  send               t  new HTTP            h j k l  focus              v  environment        │
+│                   │  m  watch              g  new gRPC            w W  next / previous pane   V  edit environments  │
+│                   │  D  compare response   y  new WebSocket       ] [  pane tab               S  MCP servers        │
+│                   │  F  favorite           E  new SSE             b  sidebar                  r  history            │
+│                   │  u  copy as curl       M  new MQTT            z  zoom                     i  import             │
+│                   │  f  format body        a  new MCP             > <  sidebar width                                │
+│                   │  /  comment            c  close               + -  split height                                 │
+│                   │  O  edit in $EDITOR    n p  next / previous                                                     │
+│                   │  K  move to secret     P  pin                                                                   │
+│                   │  *  show secrets                                                                                │
+│                   │                                                                                                 │
+│                   │  App                                                                                            │
+│                   │  q  quit                                                                                        │
+│                   │  ?  help                                                                                        │
+│                   │  Space  pane commands                                                                           │
+│                   │  ,  settings                                                                                    │
+│                   │                                                                                                 │
+╰─── 6 requests · 2 ╰──────────────────────────────────────────────────────────────────────────────────── Esc cancel ─╯
  demo                                                                                                     ^W … next key

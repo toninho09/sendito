@@ -10,7 +10,8 @@ expression: screen
 │   Cancel the running request or stream                         Ctrl+W x                                    ┃
 │   Finish sending on a client/bidi stream (half-close)          Ctrl+W d                                    ┃
 │   Re-send the active request on an interval (watch)            Ctrl+W m                                    ┃
-│   Save the request to its file (asks for a name if new)        Ctrl+S, Ctrl+W s                            ┃
+│   Compare the response with a previous response, example or …  Ctrl+W D                                    ┃
+│   Save the request to its file (asks for a name if new)        Ctrl+S, Ctrl+W s                            │
 │   Quit Sendito                                                 Ctrl+W q, Ctrl+Q                            │
 │   Open a new unsaved HTTP request tab                          Ctrl+N, Ctrl+W t                            │
 │   Open a new unsaved gRPC request tab                          Ctrl+W g                                    │
@@ -32,7 +33,6 @@ expression: screen
 │   Move focus to the previous field or pane                     Shift+Tab, Ctrl+W W                         │
 │   Next tab of the focused pane (e.g. Params → Headers)         Ctrl+W ]                                    │
 │   Previous tab of the focused pane                             Ctrl+W [                                    │
-│   Jump to tab 1 of the focused pane                            Alt+1                                       │
 │                                                                                                            │
 │ Enter records new keys, Ctrl+A adds one, Del restores the default. Tab: all: both editing modes.           │
 │                                                                                                            │

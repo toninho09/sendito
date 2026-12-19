@@ -225,7 +225,7 @@ pub async fn exec_mcp(
             0,
             Some(msg.clone()),
         );
-        append_history(ctx, &entry);
+        append_history(ctx, &template, &entry);
         let _ = updates.send(McpUpdate::Done {
             error: Some(msg),
             is_error: false,
@@ -299,7 +299,7 @@ pub async fn exec_mcp(
                 size,
                 None,
             );
-            write_history(ctx, &entry, None).await;
+            write_history(ctx, &template, &entry, None).await;
             let body = if ctx.mask_echoed_secrets {
                 sendito_core::vars::scrub_bytes(&body, &secrets).unwrap_or(body)
             } else {

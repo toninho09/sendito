@@ -304,6 +304,7 @@ pub(super) fn draw_response(app: &mut App, buf: &mut Buffer, area: Rect, theme: 
                     1 => crate::viewer::Syntax::Headers,
                     2 => crate::viewer::Syntax::Timing,
                     3 => crate::viewer::Syntax::Messages,
+                    4 => crate::viewer::Syntax::Diff,
                     _ => crate::viewer::Syntax::Plain,
                 };
                 let vr = Rect::new(

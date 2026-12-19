@@ -2,7 +2,7 @@
 source: crates/ui/tests/snapshots.rs
 expression: screen
 ---
-╭─ Body  Metadata  Timing  Log ──────────────────────────────────────────────────────────╮
+╭─ Body  Metadata  Timing  Log  Diff ────────────────────────────────────────────────────╮
 │ 3 messages · 2/3                  │ ▾ {                                                │
 │ #1 +0.100s   20 B {"text":"one","…│     "text": "two",                                 │
 │ #2 +0.200s   20 B {"text":"two","…│     "n": 1                                         │

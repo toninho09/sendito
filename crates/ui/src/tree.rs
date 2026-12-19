@@ -56,6 +56,8 @@ pub struct TreeState {
     /// Favorite requests, in the order they were added. A path with no
     /// request on disk is kept but not shown.
     pub favorites: Vec<String>,
+    /// Marked paths for bulk actions (requests and folders).
+    pub marked: BTreeSet<String>,
     pub rows: Vec<Row>,
     pub selected: usize,
     pub scroll: usize,
@@ -75,6 +77,7 @@ impl TreeState {
             expanded: expanded.into_iter().collect(),
             filter: String::new(),
             favorites,
+            marked: BTreeSet::new(),
             rows: Vec::new(),
             selected: 0,
             scroll: 0,
@@ -118,6 +121,14 @@ impl TreeState {
             Self::flatten_filtered(&root, 0, &filter, &mut rows);
         }
         self.rows = rows;
+        let visible: BTreeSet<&str> = self.rows.iter().map(|r| r.rel.as_str()).collect();
+        if !self.filter.is_empty() {
+            self.marked.retain(|r| visible.contains(r.as_str()));
+        } else {
+            self.marked.retain(|r| {
+                self.root.find_request(r).is_some() || self.root.find_folder(r).is_some()
+            });
+        }
         if self.selected >= self.rows.len() {
             self.selected = self.rows.len().saturating_sub(1);
         }
@@ -202,6 +213,51 @@ impl TreeState {
     /// Removes the favorites of a deleted node (a request or a folder).
     pub fn forget_favorites(&mut self, rel: &str) {
         self.favorites.retain(|f| repath(f, rel, "").is_none());
+    }
+
+    /// Toggles the mark of `rel`; returns whether it is now marked.
+    pub fn toggle_mark(&mut self, rel: &str) -> bool {
+        if self.marked.remove(rel) {
+            false
+        } else {
+            self.marked.insert(rel.to_string());
+            true
+        }
+    }
+
+    pub fn clear_marks(&mut self) {
+        self.marked.clear();
+    }
+
+    pub fn is_marked(&self, rel: &str) -> bool {
+        self.marked.contains(rel)
+    }
+
+    /// Marked paths without descendants of a marked folder, in path order.
+    pub fn pruned_marks(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for rel in &self.marked {
+            if out
+                .iter()
+                .any(|parent: &String| rel.starts_with(&format!("{parent}/")))
+            {
+                continue;
+            }
+            out.push(rel.clone());
+        }
+        out
+    }
+
+    pub fn repath_marks(&mut self, old: &str, new: &str) {
+        let mut next = BTreeSet::new();
+        for m in std::mem::take(&mut self.marked) {
+            next.insert(repath(&m, old, new).unwrap_or(m));
+        }
+        self.marked = next;
+    }
+
+    pub fn forget_marks(&mut self, rel: &str) {
+        self.marked.retain(|m| repath(m, rel, "").is_none());
     }
 
     fn flatten(&self, f: &Folder, depth: usize, out: &mut Vec<Row>) {

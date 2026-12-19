@@ -2,7 +2,7 @@
 source: crates/ui/tests/snapshots.rs
 expression: screen
 ---
-╭─ Messages  Connection  Timing  Log ────────────── 3 messages · deadline  5000 ms 91 B ─╮
+╭─ Messages  Connection  Timing  Log  Diff ──────── 3 messages · deadline  5000 ms 91 B ─╮
 │ connecting to mqtts://broker.example.test                                              │
 │ +0.012s connected (session present: no)                                                │
 │ +0.015s subscribed sensors/+/temperature (QoS 1)                                       │

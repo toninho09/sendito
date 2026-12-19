@@ -8,6 +8,15 @@ use xee_xpath::{DocumentHandle, Documents, Queries, Query};
 #[derive(Default)]
 pub(crate) struct Xml(OnceCell<Result<RefCell<(Documents, DocumentHandle)>, String>>);
 
+/// Compiles `expr` against a small XML document. It checks the expression
+/// without needing a response body.
+pub fn check_xpath(expr: &str) -> Result<(), String> {
+    if expr.trim().is_empty() {
+        return Err("empty XPath".into());
+    }
+    Xml::default().query(b"<r/>", expr).map(|_| ())
+}
+
 impl Xml {
     /// Evaluates `expr` against `body` and returns the string value of each
     /// item of the result sequence.

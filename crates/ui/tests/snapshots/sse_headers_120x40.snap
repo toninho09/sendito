@@ -2,7 +2,7 @@
 source: crates/ui/tests/snapshots.rs
 expression: screen
 ---
-╭─ Body  Headers  Timing  Log ────────────────────── 3 events · max events  350 ms 81 B ─╮
+╭─ Body  Headers  Timing  Log  Diff ──────────────── 3 events · max events  350 ms 81 B ─╮
 │ GET https://example.test/events                                                        │
 │                                                                                        │
 │ HTTP 200 OK                                                                            │

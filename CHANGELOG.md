@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### Quality-of-life
+
+* Compare responses with `Ctrl+W D` or `:diff [previous|example|history]`; the
+  new **Diff** response tab shows status, time, size, header changes and a
+  unified body diff.
+* `:watchset` opens watch options (interval presets, stop on error, status or
+  body change, assertion and jq stop conditions). `sendito watch <request>`
+  repeats an HTTP request in the CLI with `--when`, `--when-jq`, `--exec` and
+  `--exit-on-match`.
+* The command palette searches the collection: request fields, folder settings,
+  environments (non-secret plain values), examples, snippets, descriptions and
+  history responses (masked and bounded), with `@body`, `@header`, `@script`,
+  `@env`, `@folder`, `@desc`, `@example`, `@history` and `@snippet` prefixes.
+* Local diagnostics after a typing pause (JSON, GraphQL, Lua, JSONPath, XPath,
+  regex, jq bar and placeholders) with a Problems list and jump; `Ctrl+W /` or
+  `:comment` comments/uncomments selected lines in GraphQL and Lua.
+* Execution profiles per request fingerprint show the median and a sparkline in
+  Timing and note runs that are slower or faster than the last one.
+* Environments can set `production = true`: HTTP mutations ask for confirmation
+  in the TUI and need `--allow-production` in `run`/`watch`/`serve`; every send
+  is written to `.sendito/audit.jsonl`.
+* Multi-selection in the tree (`Space` marks, `c` clears): bulk delete, move,
+  duplicate, favorite, run and copy as curl.
+* Request tabs show the last status code (or ok/error glyph) and duration.
+* `sendito list`, `sendito show` and `sendito help`; `sendito run` adds
+  `--only-failed <report.json>` and `--changed [REF]`.
+* `:savesnippet [name]` saves the selected text as a project or global snippet.
+
 ### Terminal UI
 
 * Insert saved snippets with `@snippet`. Use `Tab` to move between fields.

@@ -2090,3 +2090,309 @@ fn cli_ws_graphql_subscription_runs_to_complete() {
     assert!(stderr.contains("PASS  F/a.toml  (close 1000"), "{stderr}");
     assert!(stderr.contains("PASS  F/b.toml  (close 1000"), "{stderr}");
 }
+
+/// `sendito list`, `show` and `help`, plus `--only-failed` with a JSON
+/// report.
+#[test]
+fn cli_inspect_commands_and_only_failed() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    rt.block_on(async {
+        let echo = sendito_testkit::http_echo::start().await.unwrap();
+        sendito_store::init::init(root).unwrap();
+        write(
+            root,
+            ".sendito/environments/prod.toml",
+            "production = true\n[variables]\napi = \"x\"\n",
+        );
+        write(
+            root,
+            "Users/list users.toml",
+            "kind = \"http\"\nurl = \"{{base_url}}/users\"\n",
+        );
+        write(
+            root,
+            "Health/boom.toml",
+            &format!(
+                "kind = \"http\"\nurl = \"{}/status/500\"\n",
+                echo.url()
+            ),
+        );
+        let run = |args: &[&str]| {
+            std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+                .current_dir(root)
+                .args(args)
+                .env("SENDITO_KEYCHAIN", "memory")
+                .output()
+                .unwrap()
+        };
+
+        let out = run(&["list", "--json"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(v["requests"].as_array().unwrap().len(), 2);
+        let prod = v["environments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == "prod")
+            .unwrap();
+        assert_eq!(prod["production"], true);
+        assert_eq!(prod["variable_count"], 1);
+
+        let out = run(&["show", "Users/list users.toml", "--json"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(v["kind"], "http");
+        assert_eq!(v["badge"], "GET");
+        assert!(v["toml"].as_str().unwrap().contains("kind = \"http\""));
+
+        let out = run(&["help"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("Guide:") && text.contains("Watch a request"), "{text}");
+
+        write(
+            root,
+            "report.json",
+            r#"{"requests":[{"path":"Health/boom.toml","outcome":"fail"},{"path":"Users/list users.toml","outcome":"pass"}]}"#,
+        );
+        let out = run(&[
+            "run",
+            ".",
+            "--only-failed",
+            "report.json",
+            "--no-history",
+        ]);
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{stderr}");
+        assert!(stderr.contains("PASS  Health/boom.toml"), "{stderr}");
+        assert!(!stderr.contains("Users/list users.toml"), "{stderr}");
+        let sent: Vec<String> = echo.take().iter().map(|c| c.target()).collect();
+        assert_eq!(sent, ["/status/500"]);
+    });
+}
+
+/// A production environment refuses a mutating HTTP request without
+/// `--allow-production` and audits every send, with no body.
+#[test]
+fn cli_production_guard_and_audit() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    rt.block_on(async {
+        let echo = sendito_testkit::http_echo::start().await.unwrap();
+        sendito_store::init::init(root).unwrap();
+        write(root, ".sendito/environments/prod.toml", "production = true\n");
+        write(
+            root,
+            "mutate.toml",
+            &format!(
+                "kind = \"http\"\nmethod = \"POST\"\nurl = \"{}/users\"\n\n[[headers]]\nname = \"X-Secret\"\nvalue = \"header-body-secret\"\n\n[body]\ntype = \"json\"\ntext = '''{{\"name\":\"body-secret\"}}'''\n",
+                echo.url()
+            ),
+        );
+        let run = |args: &[&str]| {
+            std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+                .current_dir(root)
+                .args(args)
+                .env("SENDITO_KEYCHAIN", "memory")
+                .output()
+                .unwrap()
+        };
+
+        let out = run(&["run", "mutate", "--env", "prod", "--no-history"]);
+        assert_eq!(out.status.code(), Some(3));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("--allow-production"), "{stderr}");
+        assert!(echo.take().is_empty(), "nothing is sent without the flag");
+
+        let out = run(&[
+            "run",
+            "mutate",
+            "--env",
+            "prod",
+            "--allow-production",
+            "--no-history",
+        ]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(echo.take().len(), 1);
+        let audit = std::fs::read_to_string(root.join(".sendito/audit.jsonl")).unwrap();
+        let lines: Vec<&str> = audit.lines().collect();
+        assert_eq!(lines.len(), 1, "{audit}");
+        let v: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+        assert_eq!(v["source"], "run");
+        assert_eq!(v["env"], "prod");
+        assert_eq!(v["badge"], "POST");
+        assert_eq!(v["status"], 200);
+        assert!(!audit.contains("body-secret"), "{audit}");
+        assert!(!audit.contains("header-body-secret"), "{audit}");
+    });
+}
+
+/// A Lua pre script cannot turn a GET into a production mutation without
+/// `--allow-production`.
+#[test]
+fn cli_production_script_mutation_is_refused() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    rt.block_on(async {
+        let echo = sendito_testkit::http_echo::start().await.unwrap();
+        sendito_store::init::init(root).unwrap();
+        write(root, ".sendito/environments/prod.toml", "production = true\n");
+        write(
+            root,
+            "scripted.toml",
+            &format!(
+                "kind = \"http\"\nmethod = \"GET\"\nurl = \"{}/x\"\n\n[scripts.lua]\npre = 'request.method = \"POST\"'\n",
+                echo.url()
+            ),
+        );
+        let run = |args: &[&str]| {
+            std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+                .current_dir(root)
+                .args(args)
+                .env("SENDITO_KEYCHAIN", "memory")
+                .output()
+                .unwrap()
+        };
+
+        let out = run(&["run", "scripted", "--env", "prod", "--no-history"]);
+        assert!(!out.status.success());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("mutates a production environment"), "{stderr}");
+        assert!(echo.take().is_empty(), "the scripted mutation is not sent");
+
+        let out = run(&[
+            "run",
+            "scripted",
+            "--env",
+            "prod",
+            "--allow-production",
+            "--no-history",
+        ]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let sent = echo.take();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].method(), "POST");
+    });
+}
+
+/// `sendito watch` repeats an HTTP request, prints one line per send and
+/// exits 0 on the first match with `--exit-on-match`.
+#[test]
+fn cli_watch_exits_on_match() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    rt.block_on(async {
+        let echo = sendito_testkit::http_echo::start().await.unwrap();
+        sendito_store::init::init(root).unwrap();
+        write(
+            root,
+            "watch.toml",
+            &format!("kind = \"http\"\nurl = \"{}/status/200\"\n", echo.url()),
+        );
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+            .current_dir(root)
+            .args([
+                "watch",
+                "watch",
+                "--interval",
+                "1",
+                "--when",
+                "status eq 200",
+                "--exit-on-match",
+            ])
+            .env("SENDITO_KEYCHAIN", "memory")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains("\t200\t") && stdout.contains("match"),
+            "{stdout}"
+        );
+        assert_eq!(echo.take().len(), 1);
+    });
+}
+
+/// `--changed` runs only requests changed since HEAD (including untracked
+/// files) and its optional REF uses `=`.
+#[test]
+fn cli_changed_runs_only_changed_requests() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    rt.block_on(async {
+        let echo = sendito_testkit::http_echo::start().await.unwrap();
+        sendito_store::init::init(root).unwrap();
+        write(
+            root,
+            "F/a.toml",
+            &format!("kind = \"http\"\nurl = \"{}/a\"\n", echo.url()),
+        );
+        write(
+            root,
+            "F/b.toml",
+            &format!("kind = \"http\"\nurl = \"{}/b\"\n", echo.url()),
+        );
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .current_dir(root)
+                .args(["-c", "user.name=Test", "-c", "user.email=t@example.com"])
+                .args(args)
+                .output()
+        };
+        let Ok(init) = git(&["init"]) else {
+            return;
+        };
+        if !init.status.success() {
+            return;
+        }
+        assert!(git(&["add", "-A"]).unwrap().status.success());
+        assert!(git(&["commit", "-m", "init"]).unwrap().status.success());
+        // b.toml changes; a.toml stays as committed.
+        write(
+            root,
+            "F/b.toml",
+            &format!("kind = \"http\"\nurl = \"{}/b2\"\n", echo.url()),
+        );
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+            .current_dir(root)
+            .args(["run", ".", "--changed", "--no-history"])
+            .env("SENDITO_KEYCHAIN", "memory")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{stderr}");
+        assert!(stderr.contains("PASS  F/b.toml"), "{stderr}");
+        assert!(!stderr.contains("F/a.toml"), "{stderr}");
+        let sent: Vec<String> = echo.take().iter().map(|c| c.target()).collect();
+        assert_eq!(sent, ["/b2"]);
+        // An untracked file is changed too.
+        write(
+            root,
+            "F/c.toml",
+            &format!("kind = \"http\"\nurl = \"{}/c\"\n", echo.url()),
+        );
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+            .current_dir(root)
+            .args(["run", ".", "--changed=HEAD", "--no-history"])
+            .env("SENDITO_KEYCHAIN", "memory")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{stderr}");
+        let sent: Vec<String> = echo.take().iter().map(|c| c.target()).collect();
+        assert!(!sent.contains(&"/a".to_string()));
+        assert!(sent.contains(&"/b2".to_string()));
+        assert!(sent.contains(&"/c".to_string()));
+    });
+}

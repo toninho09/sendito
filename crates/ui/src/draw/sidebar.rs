@@ -68,10 +68,15 @@ pub(super) fn draw_sidebar(app: &mut App, buf: &mut Buffer, area: Rect, theme: &
             }
             walk(&app.tree.root, &mut reqs, &mut dirs);
             let plural = |n: usize, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
-            if dirs > 0 {
+            let base = if dirs > 0 {
                 format!(" {} · {} ", plural(reqs, "request"), plural(dirs, "folder"))
             } else {
                 format!(" {} ", plural(reqs, "request"))
+            };
+            if app.tree.marked.is_empty() {
+                base
+            } else {
+                format!("{base}· {} marked ", app.tree.marked.len())
             }
         }
         SidebarMode::History => match &app.history {
@@ -202,6 +207,7 @@ pub(super) fn draw_sidebar(app: &mut App, buf: &mut Buffer, area: Rect, theme: &
         dragging: matches!(app.drag, Some(Drag::Tree { active: true, .. })),
         guides: tree_guides(&app.tree.rows),
         filter: app.tree.filter.to_lowercase(),
+        show_marks: !app.tree.marked.is_empty(),
     };
     let bar_outer =
         (area.width > 1).then(|| Rect::new(area.x, area.y, area.width - 1, area.height));
@@ -252,6 +258,7 @@ struct RowCtx {
     dragging: bool,
     guides: Vec<(bool, Vec<bool>)>,
     filter: String,
+    show_marks: bool,
 }
 
 /// Draws tree row `idx` in `rect`. `last_pin` underlines the last pinned
@@ -319,6 +326,21 @@ fn draw_row(
             if *has_next { "├ " } else { "└ " },
             maxx.saturating_sub(x),
             line_st,
+        );
+    }
+    if ctx.show_marks && !row.is_section() {
+        let mark = if app.tree.is_marked(&row.rel) {
+            "✓ "
+        } else {
+            "  "
+        };
+        x = put(
+            buf,
+            x,
+            y,
+            mark,
+            maxx.saturating_sub(x),
+            base.patch(theme.fg(theme.accent)),
         );
     }
     let name_st;

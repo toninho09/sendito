@@ -18,7 +18,9 @@ my-api/
 │   ├── cookies.lock              # cookie jar lock (gitignored)
 │   ├── session.toml              # open tabs, drafts, layout (gitignored)
 │   ├── history.jsonl             # sent requests, masked    (gitignored)
-│   └── history/                  # HTTP responses of history entries, masked (gitignored)
+│   ├── history/                  # HTTP responses of history entries, masked (gitignored)
+│   ├── profiles.jsonl            # execution profiles       (gitignored)
+│   └── audit.jsonl               # production audit log     (gitignored)
 ├── folder.toml                   # optional: settings every request inherits
 ├── Users/
 │   ├── folder.toml               # optional: settings the requests of Users inherit
@@ -1127,6 +1129,7 @@ cursor position. Other dollar signs stay in the text.
 `.sendito/environments/<name>.toml` and `.sendito/collection.toml`:
 
 ```toml
+production = true                                     # optional: confirmation for HTTP mutations and audit log
 dotenv = ".env.dev"                                   # optional: the .env file of dotenv variables
 theme = "crimson"                                     # optional: the color theme while this environment is active
 
@@ -1149,6 +1152,19 @@ Each variable has exactly one source; sources can be mixed in one environment.
 | `keychain` | OS keychain, service `sendito`, account = `key` or `<collection name>/<env>/<variable>` | Linux: Secret Service (GNOME Keyring, KWallet); macOS: Keychain |
 | `file` | the file's contents, one trailing newline removed | path relative to the collection root, `~/` expanded |
 | `dotenv` | the environment's `.env` file, key = `key` or the variable name | read only: Sendito never writes the file |
+
+The top-level `production = true` marks an environment as production. HTTP
+requests with `POST`, `PUT`, `PATCH` or `DELETE` ask for confirmation in the UI
+and need `--allow-production` in `sendito run`, `sendito watch` and
+`sendito serve`. Every send on that environment is appended to
+`.sendito/audit.jsonl` (owner-only, at most 4 MiB, oldest lines dropped) with
+the timestamp, environment, source, name, path, badge, masked target, status,
+duration, size and error. The log never holds bodies, headers or secret values.
+A method that still contains a `{{placeholder}}` counts as mutating.
+An environment file that cannot be read counts as production. A pre-request
+script that changes the method to a mutating one is refused unless the send
+was confirmed or has `--allow-production`.
+`collection.toml` cannot have `production`.
 
 The top-level `dotenv` key sets the path of the `.env` file for the `dotenv`
 variables of that file (the ".env file" line of the environment editor).
@@ -1366,6 +1382,14 @@ can hold a token typed into it.
   config scope of the settings (`config_scope`: `global`, the default, or
   `project`). Restored on start. Favorites and the scope belong to one user:
   the file is gitignored.
+* `profiles.jsonl` — one JSON object per normal send whose response has a
+  status: `{"ts","fp","env","status","duration_ms","size"}`. `fp` is a hash of
+  the request kind, environment, method and target template (no variable
+  values or body). At most 2 MiB; the oldest complete lines are dropped. Watch
+  repeats are not recorded. The TUI compares the new time with the last run
+  and shows the median and a sparkline in Timing.
+* `audit.jsonl` — the production audit log described under
+  [Environment files](#environment-files).
 * `history.jsonl` — one JSON object per sent request:
 
   ```json

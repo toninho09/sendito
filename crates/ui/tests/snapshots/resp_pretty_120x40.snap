@@ -2,7 +2,7 @@
 source: crates/ui/tests/snapshots.rs
 expression: screen
 ---
-╭─ Body  Headers  Timing  Results 2/2 ✓ ─────────────────────────── 200 OK  14 ms 219 B ─╮
+╭─ Body  Headers  Timing  Results 2/2 ✓  Diff ───────────────────── 200 OK  14 ms 219 B ─╮
 │  1 ▾ {                                                                                 ┃
 │  2 ▾   "items": [                                                                      ┃
 │  3 ▾     {                                                                             ┃

@@ -339,6 +339,68 @@ impl TextEditor {
         }
     }
 
+    /// Comments or uncomments the selected lines (or the current line) with
+    /// `prefix`. One undo step. Returns whether the text changed.
+    pub fn toggle_comment(&mut self, prefix: &str) -> bool {
+        if self.read_only || prefix.is_empty() {
+            return false;
+        }
+        let (start_row, end_row) = match self.selection() {
+            Some((s, e)) => {
+                let end = if e.col == 0 && e.row > s.row {
+                    e.row - 1
+                } else {
+                    e.row
+                };
+                (s.row, end)
+            }
+            None => (self.cursor.row, self.cursor.row),
+        };
+        let start_row = start_row.min(self.lines.len().saturating_sub(1));
+        let end_row = end_row.min(self.lines.len().saturating_sub(1));
+        let non_empty: Vec<usize> = (start_row..=end_row)
+            .filter(|i| !self.lines[*i].trim().is_empty())
+            .collect();
+        if non_empty.is_empty() {
+            return false;
+        }
+        let all_commented = non_empty.iter().all(|i| {
+            self.lines[*i]
+                .trim_start()
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+        });
+        let min_indent = non_empty
+            .iter()
+            .map(|i| self.lines[*i].len() - self.lines[*i].trim_start().len())
+            .min()
+            .unwrap_or(0);
+        self.snapshot();
+        self.snippet = None;
+        for i in non_empty {
+            if all_commented {
+                let line = &self.lines[i];
+                if let Some(pos) = line.find(prefix)
+                    && line[..pos].chars().all(|c| c == ' ' || c == '\t')
+                {
+                    let mut rest = &line[pos + prefix.len()..];
+                    if rest.starts_with(' ') {
+                        rest = &rest[1..];
+                    }
+                    self.lines[i] = format!("{}{}", &line[..pos], rest);
+                }
+            } else {
+                self.lines[i].insert_str(min_indent, &format!("{prefix} "));
+            }
+        }
+        self.anchor = None;
+        self.cursor.col = self.cursor.col.min(char_len(
+            &self.lines[self.cursor.row.min(self.lines.len() - 1)],
+        ));
+        self.clamp();
+        true
+    }
+
     /// Ordered selection bounds, if any non-empty selection exists.
     pub fn selection(&self) -> Option<(Pos, Pos)> {
         let a = self.anchor?;

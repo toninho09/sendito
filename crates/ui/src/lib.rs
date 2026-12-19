@@ -2,6 +2,8 @@
 
 pub mod app;
 pub mod complete;
+pub mod diagnostics;
+pub mod diff;
 pub mod draw;
 pub mod external;
 pub use sendito_widgets::{editor, form, icons, list};
@@ -10,6 +12,7 @@ pub mod keymap;
 pub mod keymap_editor;
 pub mod overlay;
 pub mod records;
+pub mod search;
 pub use sendito_pipeline::runner;
 pub mod tab;
 pub mod theme;

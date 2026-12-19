@@ -21,6 +21,7 @@ impl App {
             }
             Action::Cancel => self.cancel(),
             Action::WatchToggle => self.toggle_watch(None),
+            Action::CompareResponse => self.diff_command(""),
             Action::EndStream => self.end_stream(),
             Action::Save => self.save(),
             Action::Quit => self.request_quit(),
@@ -88,6 +89,7 @@ impl App {
             Action::Import => self.open_import(""),
             Action::ExportCurl => self.export_curl(false),
             Action::FormatBody => self.format_body(),
+            Action::ToggleComment => self.toggle_comment_command(),
             Action::ExternalEdit => self.edit_externally(),
             Action::MoveToSecret => self.prompt_move_to_secret(),
             Action::RevealSecrets => self.reveal_secrets = !self.reveal_secrets,
@@ -115,6 +117,11 @@ impl App {
             Action::TreeDuplicate => self.tree_duplicate(),
             Action::TreeDelete => self.tree_delete(),
             Action::TreeMove => self.tree_move(),
+            Action::TreeToggleMark => self.tree_toggle_mark(),
+            Action::TreeClearMarks => {
+                self.tree.clear_marks();
+                self.set_status("marks cleared", StatusKind::Info);
+            }
             Action::TreeFilter => {
                 self.focus = Focus::Filter;
                 self.sidebar_mode = SidebarMode::Tree;
@@ -764,6 +771,7 @@ impl App {
     }
 
     pub fn rescan(&mut self) {
+        self.reset_search();
         match self.project.coll.scan() {
             Ok(root) => {
                 self.tree.set_root(root);

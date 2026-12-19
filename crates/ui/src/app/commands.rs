@@ -60,6 +60,10 @@ impl App {
 
     pub fn open_palette(&mut self, prefill: &str) {
         self.clear_transient_status();
+        self.reset_search();
+        if !prefill.trim().is_empty() && !prefill.trim_start().starts_with(':') {
+            self.schedule_search(prefill);
+        }
         let mut items: Vec<(PaletteItem, String, String)> = Vec::new();
         let mut actions: Vec<Action> = Vec::new();
         for a in Action::ALL {
@@ -710,6 +714,11 @@ impl App {
             "run" => self.run_folder_command(arg),
             "saveexample" => self.save_example(arg),
             "examples" => self.examples_command(arg),
+            "diff" => self.diff_command(arg),
+            "savesnippet" => self.save_snippet_command(arg),
+            "watchset" => self.open_watch_options(),
+            "problems" => self.open_problems(),
+            "comment" => self.toggle_comment_command(),
             "rescan" => {
                 self.rescan();
                 self.set_status("collection read from disk again", StatusKind::Ok);

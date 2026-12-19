@@ -16,10 +16,10 @@ expression: screen
 │       Del  delete               │
 │         m  move                 │
 │         /  filter               │
+│     Space  mark                 │
 │         f  favorite             │
+│ Request                         │
+│      ^W D  compare response     │
+│      ^W /  comment              │
 │ Tabs                            │
-│        ^N  new HTTP             │
-│      ^W g  new gRPC             │
-│      ^W y  new WebSocket        │
-│      ^W E  new SSE              │
- ↑↓ choose   15 more   Esc close ─╯
+ ↑↓ choose   19 more   Esc close ─╯

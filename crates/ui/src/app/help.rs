@@ -582,6 +582,30 @@ In scripts the same functions are globals. The value is a secret when an
 argument is a secret or the function read a secret. An unknown function
 leaves the placeholder unresolved.";
 
+/// CLI help: a section by topic, or the list of section names.
+pub fn cli_help(topic: Option<&str>) -> Result<String, String> {
+    let sections = help_sections(&Keymap::defaults(), false);
+    match topic.map(str::trim).filter(|t| !t.is_empty()) {
+        None => {
+            let mut out = String::new();
+            let mut group = "";
+            for s in &sections {
+                if s.group != group {
+                    group = s.group;
+                    out.push_str(&format!("{group}:\n"));
+                }
+                out.push_str(&format!("  {}\n", s.name));
+            }
+            Ok(out)
+        }
+        Some(t) => {
+            let i =
+                find_section(&sections, t).ok_or_else(|| format!("no help topic matches {t:?}"))?;
+            Ok(format!("{}\n\n{}\n", sections[i].name, sections[i].text))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

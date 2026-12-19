@@ -551,6 +551,7 @@ impl App {
             | Hit::TreeFilter
             | Hit::ReqTab(_)
             | Hit::JsonError { .. }
+            | Hit::Problems
             | Hit::RespTab(_)
             | Hit::RespQuery
             | Hit::StreamMsg(_)
@@ -643,6 +644,7 @@ impl App {
                     t.field = *i;
                 }
             }
+            Hit::Problems => self.open_problems(),
             Hit::JsonError { line, col } => {
                 if let Some(t) = self.tab_mut()
                     && let Some(i) = t.fields().iter().position(|f| f.is_multiline())
@@ -941,6 +943,11 @@ impl App {
             (Overlay::Env(e), OverlayHit::EnvDotenv) => {
                 e.focus = EnvFocus::Dotenv;
                 e.dotenv.click(x.saturating_sub(rect.x), 0, false);
+            }
+            (Overlay::Env(e), OverlayHit::EnvProduction) => {
+                e.focus = EnvFocus::Production;
+                e.production = !e.production;
+                e.dirty = true;
             }
             // A click on the value lists the themes, as in Settings.
             (Overlay::Env(e), OverlayHit::EnvTheme) => {

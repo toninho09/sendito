@@ -1096,6 +1096,19 @@ pub fn syntax_spans(syntax: Syntax, line: &str, theme: &Theme) -> Vec<(usize, us
                 out.push((0, n, heading));
             }
         }
+        Syntax::Diff => {
+            if line.starts_with("---") || line.starts_with("+++") {
+                out.push((0, n, heading));
+            } else if line.starts_with('~') || line.starts_with("  …") {
+                out.push((0, n, theme.fg(theme.warn)));
+            } else if line.starts_with('+') {
+                out.push((0, n, theme.fg(theme.ok)));
+            } else if line.starts_with('-') {
+                out.push((0, n, theme.fg(theme.err)));
+            } else if line.starts_with("  ") && line.contains("unchanged lines") {
+                out.push((0, n, theme.dim()));
+            }
+        }
         Syntax::Help => {
             if line.starts_with("── ") {
                 out.push((0, n, theme.accent().add_modifier(Modifier::BOLD)));

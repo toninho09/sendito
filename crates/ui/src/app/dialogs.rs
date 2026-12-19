@@ -21,6 +21,50 @@ impl App {
                     self.send(true);
                 }
             }
+            ConfirmAction::StartWatch { seconds, options } => {
+                if sel == 0 {
+                    self.start_watch(seconds, options, true);
+                } else {
+                    self.set_status("watch cancelled", StatusKind::Info);
+                }
+            }
+            ConfirmAction::StartRun { tab } => {
+                if sel == 0 {
+                    self.start_run_now(tab, true);
+                } else {
+                    self.set_status("run cancelled: production environment", StatusKind::Info);
+                }
+            }
+            ConfirmAction::SendProduction {
+                confirmed,
+                from_watch,
+            } => {
+                if sel == 0 {
+                    self.production_ok = true;
+                    if from_watch
+                        && let Some(t) = self.tabs.get_mut(self.active)
+                        && let Some(w) = t.watch.as_mut()
+                    {
+                        w.production_confirmed = true;
+                    }
+                    self.send_opts(confirmed, from_watch);
+                } else {
+                    if from_watch && let Some(t) = self.tabs.get_mut(self.active) {
+                        t.watch = None;
+                    }
+                    self.set_status("not sent: production environment", StatusKind::Info);
+                }
+            }
+            ConfirmAction::DeleteMany(rels) => {
+                if sel != 0 {
+                    self.set_status(
+                        format!("kept {} marked item(s): nothing was deleted", rels.len()),
+                        StatusKind::Info,
+                    );
+                    return;
+                }
+                self.delete_many(&rels);
+            }
             ConfirmAction::Delete(rel) => {
                 if sel != 0 {
                     self.set_status(format!("kept {rel}: nothing was deleted"), StatusKind::Info);
@@ -261,6 +305,10 @@ impl App {
                 let folder = detail.unwrap_or_default();
                 self.move_node(&rel, &folder);
             }
+            PickAction::MoveMany(rels) => {
+                let folder = detail.unwrap_or_default();
+                self.move_many(&rels, &folder);
+            }
             PickAction::Choice(f) => {
                 if let Some(t) = self.tab_mut() {
                     t.ed.set_choice(f, index);
@@ -306,6 +354,13 @@ impl App {
                 self.http_oauth_command(&format!("{verb} {item}"));
             }
             PickAction::Example => self.show_example(item),
+            PickAction::DiffSource => self.diff_source_pick(index),
+            PickAction::DiffExample => self.diff_example(item),
+            PickAction::DiffHistory { entries } => {
+                if let Some((index, ts, target)) = entries.get(index) {
+                    self.diff_history_pick(*index, ts, target);
+                }
+            }
             PickAction::EnvFile { dir, dotenv } => self.pick_env_file(&dir, dotenv, item),
             PickAction::EnvTheme => self.close_env_theme_picker(Some(item)),
             PickAction::OAuthIdentity => {
@@ -358,6 +413,44 @@ impl App {
                 };
                 (check, parent.to_string())
             }
+            PromptAction::SaveSnippet { .. } => {
+                let lang = p
+                    .choices
+                    .first()
+                    .and_then(|(_, opts, i)| opts.get(*i))
+                    .cloned()
+                    .unwrap_or_else(|| "text".into());
+                let scope = p
+                    .choices
+                    .get(1)
+                    .and_then(|(_, opts, i)| opts.get(*i))
+                    .cloned()
+                    .unwrap_or_else(|| "Project".into());
+                if name.contains('/') || name.contains('\\') || name.starts_with('.') {
+                    return Some(("invalid snippet name".into(), true));
+                }
+                let path = if scope == "Global" {
+                    self.project
+                        .global_config
+                        .as_deref()
+                        .and_then(std::path::Path::parent)
+                        .map(|d| d.join("snippets").join(format!("{name}.{lang}")))
+                } else {
+                    Some(
+                        self.project
+                            .root
+                            .join(".sendito/snippets")
+                            .join(format!("{name}.{lang}")),
+                    )
+                };
+                let Some(path) = path else {
+                    return Some(("no global config directory".into(), true));
+                };
+                if path.exists() {
+                    return Some((format!("snippet {name}.{lang} already exists"), true));
+                }
+                return Some((format!("→ {}", path.display()), false));
+            }
             _ => return None,
         };
         if let Err(e) = check {
@@ -396,6 +489,18 @@ impl App {
             .position(|(l, _, _)| l == "In folder")
             .map(choice_at);
         let choice = choice_at(0);
+        let snippet_lang = p
+            .choices
+            .first()
+            .and_then(|(_, opts, i)| opts.get(*i))
+            .cloned()
+            .unwrap_or_else(|| "text".into());
+        let snippet_scope = p
+            .choices
+            .get(1)
+            .and_then(|(_, opts, i)| opts.get(*i))
+            .cloned()
+            .unwrap_or_else(|| "Project".into());
         match p.action.clone() {
             PromptAction::NewRequest { folder } => {
                 let folder = folder_choice
@@ -507,6 +612,33 @@ impl App {
             PromptAction::SaveBody => {
                 let m = self.save_body(&value)?;
                 self.set_status(m, StatusKind::Ok);
+            }
+            PromptAction::SaveSnippet { body } => {
+                let scope = if snippet_scope == "Global" {
+                    sendito_store::snippets::SnippetScope::Global
+                } else {
+                    sendito_store::snippets::SnippetScope::Project
+                };
+                let path = sendito_store::snippets::save(
+                    self.project.global_config.as_deref(),
+                    &self.project.root,
+                    scope,
+                    value.trim(),
+                    &snippet_lang,
+                    &body,
+                )?;
+                let label = if snippet_scope == "Global" {
+                    "global"
+                } else {
+                    "project"
+                };
+                self.set_status(
+                    format!(
+                        "saved snippet {} ({label})",
+                        path.file_name().unwrap_or_default().to_string_lossy()
+                    ),
+                    StatusKind::Ok,
+                );
             }
             PromptAction::NewEnv => {
                 let name = value.trim().to_string();

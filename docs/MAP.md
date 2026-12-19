@@ -436,3 +436,22 @@ lines it lists.
 The generated documents ([KEYMAP.md](../KEYMAP.md), the media, the corpus
 goldens) are listed in [docs/README.md](README.md#generated-files) — never
 hand-edit those.
+
+
+## Quality-of-life features
+
+| What | File | Notes |
+|---|---|---|
+| Watch conditions (`--when` assertion grammar, `changed`) | `crates/core/src/condition.rs::parse_when` | Used by `src/cli/watch.rs::watch_cmd` and `crates/ui/src/app/watch.rs` |
+| Shared jq evaluation and watch booleans | `crates/core/src/jq.rs::apply` | `crates/ui/src/filter.rs` re-exports it |
+| Request fingerprint and production rule | `crates/core/src/fingerprint.rs::request_fingerprint`, `crates/core/src/fingerprint.rs::needs_production_confirmation` | Used by profiles and the production guard |
+| Execution profiles | `crates/store/src/profile.rs::append`, `crates/ui/src/app/profiles.rs` | Loaded by `App::load_profiles`, shown in Timing |
+| Production audit log | `crates/store/src/audit.rs::append` | Written from `crates/pipeline/src/runner/record.rs::write_history` |
+| Response diff | `crates/ui/src/diff.rs::compute`, `crates/ui/src/app/diff.rs` | Diff response tab and `:diff` picker |
+| Local diagnostics | `crates/ui/src/diagnostics.rs::diagnose_tab`, `crates/ui/src/app/diagnostics.rs` | Problems overlay and comment toggle |
+| Full-text search | `crates/ui/src/search.rs::build_index`, `crates/ui/src/app/search.rs` | Palette `@` prefixes and result jumps |
+| CLI watch | `src/cli/watch.rs::watch_cmd` | `sendito watch`, condition and `--exec` |
+| CLI list, show and help | `src/cli/inspect.rs::list_cmd`, `src/cli/inspect.rs::show_cmd`, `src/cli/inspect.rs::help_cmd` | Read-only collection commands |
+| Tree marks and bulk actions | `crates/ui/src/tree.rs::TreeState`, `crates/ui/src/app/tree_ops.rs` | Space/c marks; bulk delete, move, duplicate, favorite, run and curl |
+| Tab status marker | `crates/ui/src/draw/chrome.rs` | `tab_marker` in the top bar |
+| Save selected text as snippet | `crates/ui/src/app/snippets.rs`, `crates/store/src/snippets.rs::save` | `:savesnippet` prompt |

@@ -375,6 +375,13 @@ impl App {
     }
 
     pub fn export_curl(&mut self, include_secrets: bool) {
+        if self.focus == Focus::Sidebar
+            && self.sidebar_mode == SidebarMode::Tree
+            && !self.tree.marked.is_empty()
+        {
+            self.bulk_export_curl(include_secrets);
+            return;
+        }
         let sse = self.tab().is_some_and(|t| t.ed.kind == Kind::Sse);
         let Some((_, h, scope, warning)) = self.export_input(include_secrets, "curl") else {
             return;
@@ -401,6 +408,65 @@ impl App {
         };
         let notes = flags + &Self::clipboard_note(include_secrets, ":curl!");
         self.copy_export("Copy as curl", "curl command", cmd, notes, &warning);
+    }
+
+    /// Copies the marked requests as curl commands, separated by a blank line.
+    fn bulk_export_curl(&mut self, include_secrets: bool) {
+        let marked = self.tree.marked.clone();
+        let rels: Vec<String> = self
+            .tree
+            .root
+            .all_requests()
+            .into_iter()
+            .filter(|r| {
+                marked.contains(&r.rel)
+                    || marked.iter().any(|m| r.rel.starts_with(&format!("{m}/")))
+            })
+            .map(|r| r.rel.clone())
+            .collect();
+        let (scope, warning) = self.export_scope(include_secrets);
+        let mut parts = Vec::new();
+        let mut skipped = 0usize;
+        for rel in &rels {
+            let Ok(model) = self.project.coll.load(rel) else {
+                skipped += 1;
+                continue;
+            };
+            let chain = runner::folder_chain(&self.project.root, Some(rel)).unwrap_or_default();
+            let mut sc = scope.clone();
+            let effective = runner::with_folders(&model, &chain, &mut sc);
+            let is_sse = matches!(effective, Request::Sse(_));
+            let Some(h) = sendito_import::http_export_request(&effective, &sc) else {
+                skipped += 1;
+                continue;
+            };
+            let mut cmd =
+                sendito_import::curl::export(&h, &sc, include_secrets, &self.project.root);
+            if is_sse {
+                cmd = cmd.replacen("curl", "curl -N", 1);
+            }
+            parts.push(cmd);
+        }
+        if parts.is_empty() {
+            self.set_status(
+                "no HTTP requests in the marked items to copy as curl",
+                StatusKind::Warn,
+            );
+            return;
+        }
+        let text = parts.join("\n\n");
+        self.clipboard.set(text, false);
+        self.tree.clear_marks();
+        let mut msg = format!("{} request(s) copied as curl", parts.len());
+        if skipped > 0 {
+            msg.push_str(&format!("; {skipped} skipped (not HTTP)"));
+        }
+        if !warning.is_empty() {
+            msg.push_str("; some secrets did not load");
+            self.set_status(msg, StatusKind::Warn);
+        } else {
+            self.set_status(msg, StatusKind::Ok);
+        }
     }
 
     /// Copies the active request as an .http file (JetBrains HTTP client /
@@ -478,6 +544,7 @@ impl App {
             0 => &r.body,
             1 => &r.headers,
             2 => &r.timing,
+            4 => &r.diff.viewer,
             _ => &r.messages,
         };
         Some(match v.mode {

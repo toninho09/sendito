@@ -16,13 +16,24 @@ impl App {
         };
         // How many variables each environment holds.
         let mut details = vec![String::new()];
-        details.extend(self.env_list.iter().map(|name| {
-            match self.project.envs.load(name).map(|e| e.vars.len()) {
-                Ok(1) => "1 variable".to_string(),
-                Ok(n) => format!("{n} variables"),
-                Err(_) => "cannot be read".to_string(),
-            }
-        }));
+        details.extend(
+            self.env_list
+                .iter()
+                .map(|name| match self.project.envs.load(name) {
+                    Ok(e) => {
+                        let n = match e.vars.len() {
+                            1 => "1 variable".to_string(),
+                            n => format!("{n} variables"),
+                        };
+                        if e.production {
+                            format!("{n} · production")
+                        } else {
+                            n
+                        }
+                    }
+                    Err(_) => "cannot be read".to_string(),
+                }),
+        );
         details.push("Ctrl+W V".into());
         self.overlay = Some(Overlay::Picker(Picker::new(
             "Environment",
@@ -34,6 +45,9 @@ impl App {
     }
 
     pub fn set_env(&mut self, env: Option<String>) {
+        self.active_env_production = env
+            .as_deref()
+            .is_some_and(|e| self.project.envs.is_production(e));
         self.active_env = env;
         // The kept MCP sessions belong to the old environment.
         self.mcp_pool.clear();
@@ -188,6 +202,7 @@ impl App {
                 ed.table = EnvEditor::table();
                 ed.dotenv = EnvEditor::dotenv_input("");
                 ed.theme = None;
+                ed.production = false;
                 ed.focus = EnvFocus::Table;
                 ed.dotenv_status = (String::new(), None);
                 ed.theme_status = (String::new(), None);
@@ -235,8 +250,10 @@ impl App {
         }
         self.load_env_into(ed);
         self.refresh_names();
+        self.refresh_stamps();
         // The theme of the active environment may have changed.
         let warning = if self.active_env.as_deref() == Some(name.as_str()) {
+            self.active_env_production = env.production;
             self.apply_env_theme()
         } else {
             None

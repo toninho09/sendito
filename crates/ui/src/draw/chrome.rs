@@ -10,9 +10,35 @@ use unicode_width::UnicodeWidthStr;
 use crate::app::*;
 use crate::icons::Icons;
 use crate::keymap::Action;
+use crate::tab::Tab;
 use crate::theme::Theme;
 
 use super::kit::*;
+
+/// The small status marker of a tab: code or ok/error glyph, plus time.
+fn tab_marker(tab: &Tab, theme: &Theme) -> Option<(String, ratatui::style::Color)> {
+    if tab.run.is_some() {
+        return None;
+    }
+    let summary = &tab.response.as_ref()?.summary;
+    if summary.status.is_empty() && summary.code.is_none() && summary.error.is_none() {
+        return None;
+    }
+    let (status, color) = if let Some(code) = summary.code {
+        (code.to_string(), theme.status_color(code))
+    } else if summary.ok {
+        ("✓".to_string(), theme.ok)
+    } else if summary.error.is_some() || !summary.status.is_empty() {
+        ("✗".to_string(), theme.err)
+    } else {
+        return None;
+    };
+    let marker = match summary.time_ms {
+        Some(t) => format!("{status} {}", crate::tab::fmt_ms(t)),
+        None => status,
+    };
+    Some((marker, color))
+}
 
 pub(super) fn draw_tabbar(app: &mut App, buf: &mut Buffer, area: Rect, theme: &Theme) {
     fill(buf, area, theme.bar());
@@ -32,7 +58,12 @@ pub(super) fn draw_tabbar(app: &mut App, buf: &mut Buffer, area: Rect, theme: &T
     // Right side: the environment chip and the help key.
     let env = app.active_env.clone();
     let env_name = env.clone().unwrap_or_else(|| "no env".into());
-    let env_label = format!(" {} {env_name} ▾ ", icons.env);
+    let prod = if app.active_env_production {
+        "PROD "
+    } else {
+        ""
+    };
+    let env_label = format!(" {} {prod}{env_name} ▾ ", icons.env);
     let help_label = format!(" {} ", crate::keymap::HELP_LABEL);
     let help_w = " F1 ".width() as u16 + help_label.width() as u16;
     let mut right_w = env_label.width() as u16 + 1 + help_w;
@@ -69,8 +100,11 @@ pub(super) fn draw_tabbar(app: &mut App, buf: &mut Buffer, area: Rect, theme: &T
         .collect();
     let tab_w = |i: usize| -> u16 {
         let t = &app.tabs[i];
-        // " ◆ BADGE title ● × "
-        (short_method(&t.badge()).width() + labels[i].width() + 6) as u16
+        let marker = tab_marker(t, theme)
+            .map(|(m, _)| m.width() + 1)
+            .unwrap_or(0);
+        // " ◆ BADGE title STATUS ● × "
+        (short_method(&t.badge()).width() + labels[i].width() + 6 + marker) as u16
             + if t.dirty() { 2 } else { 0 }
             + if t.pinned { 2 } else { 0 }
     };
@@ -123,6 +157,17 @@ pub(super) fn draw_tabbar(app: &mut App, buf: &mut Buffer, area: Rect, theme: &T
         cx = put(buf, cx, area.y, short_method(&badge), 6, bst);
         cx = put(buf, cx, area.y, " ", 1, base);
         cx = put(buf, cx, area.y, &labels[i], labels[i].width() as u16, base);
+        if let Some((marker, color)) = tab_marker(tab, theme) {
+            cx = put(buf, cx, area.y, " ", 1, base);
+            cx = put(
+                buf,
+                cx,
+                area.y,
+                &marker,
+                marker.width() as u16,
+                base.patch(theme.fg(color)),
+            );
+        }
         if tab.dirty() {
             cx = put(buf, cx, area.y, " ", 1, base);
             cx = put(

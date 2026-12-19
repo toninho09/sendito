@@ -35,6 +35,8 @@ impl App {
     pub(super) fn overlay_key_inner(&mut self, ov: &mut Overlay, key: KeyEvent) -> bool {
         match ov {
             Overlay::Report(r) => self.report_key(r, key),
+            Overlay::Problems(p) => self.problems_key(p, key),
+            Overlay::WatchOptions(v) => self.watch_options_key(v, key),
             Overlay::Help(h) => self.help_key(h, key),
             Overlay::Settings(v) => self.settings_key(v, key),
             Overlay::Confirm(c) => self.confirm_key(c, key),
@@ -460,6 +462,7 @@ impl App {
                                 self.open_history_entry(index, &ts, &target)
                             }
                             PaletteItem::Snippet(body) => self.insert_snippet(&body),
+                            PaletteItem::SearchHit { index, .. } => self.open_search_hit(index),
                             PaletteItem::Env(e) => self.set_env(e),
                             PaletteItem::Theme(n) => self.theme_command(&n),
                             PaletteItem::Setting(id) => self.open_settings(id),
@@ -485,6 +488,7 @@ impl App {
                     if out == Outcome::Changed {
                         p.sel = 0;
                         p.armed = !p.input.text().trim().is_empty();
+                        self.schedule_search(&p.input.text());
                     }
                     // Backspace on an empty input closes the palette.
                     !(out == Outcome::Handled
@@ -672,6 +676,7 @@ impl App {
                 e.table.sel_col == 2 && e.selected_type() == Some(crate::overlay::env_editor::FILE);
             if act == Some(Action::DialogBrowse) {
                 match e.focus {
+                    EnvFocus::Production => {}
                     EnvFocus::Theme => {
                         let ed = std::mem::take(e);
                         self.open_env_theme_picker(ed);
@@ -691,6 +696,7 @@ impl App {
                 }
             }
             match e.focus {
+                EnvFocus::Production => return self.env_production_key(e, key),
                 EnvFocus::Theme => return self.env_theme_key(e, key),
                 EnvFocus::Dotenv => {
                     self.env_dotenv_key(e, key);
@@ -728,6 +734,26 @@ impl App {
         }
     }
 
+    /// A key on the Production line of the environment editor.
+    fn env_production_key(&mut self, e: &mut EnvEditor, key: KeyEvent) -> bool {
+        match key.code {
+            KeyCode::Tab | KeyCode::Down => {
+                if e.has_theme() {
+                    e.focus = EnvFocus::Theme;
+                } else {
+                    e.focus = EnvFocus::Dotenv;
+                    e.dotenv.move_to_end();
+                }
+            }
+            KeyCode::Left | KeyCode::Right | KeyCode::Enter | KeyCode::Char(' ') => {
+                e.production = !e.production;
+                e.dirty = true;
+            }
+            _ => {}
+        }
+        true
+    }
+
     /// A key on the `.env` file line of the environment editor. Tab
     /// completes the path; when there is nothing to complete, Tab, Down and
     /// Enter go to the table.
@@ -748,9 +774,14 @@ impl App {
         } else if matches!(key.code, KeyCode::Tab | KeyCode::Down | KeyCode::Enter) {
             e.focus = EnvFocus::Table;
             return;
-        } else if key.code == KeyCode::Up && e.has_theme() {
-            e.focus = EnvFocus::Theme;
-            return;
+        } else if key.code == KeyCode::Up {
+            if e.has_theme() {
+                e.focus = EnvFocus::Theme;
+                return;
+            } else if e.has_production() {
+                e.focus = EnvFocus::Production;
+                return;
+            }
         } else {
             e.dotenv.handle_key(&key, false, &mut self.clipboard);
         }
@@ -775,6 +806,9 @@ impl App {
                     e.dirty = true;
                     e.theme_status = self.env_theme_status(e);
                 }
+            }
+            KeyCode::Up if e.has_production() => {
+                e.focus = EnvFocus::Production;
             }
             KeyCode::Enter | KeyCode::Char(' ') => {
                 let ed = std::mem::take(e);

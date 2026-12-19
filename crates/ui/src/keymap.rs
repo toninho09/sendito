@@ -72,6 +72,7 @@ actions! {
     Cancel => "cancel", "Cancel the running request or stream";
     EndStream => "end_stream", "Finish sending on a client/bidi stream (half-close)";
     WatchToggle => "watch", "Re-send the active request on an interval (watch)";
+    CompareResponse => "compare_response", "Compare the response with a previous response, example or history entry";
     Save => "save", "Save the request to its file (asks for a name if new)";
     Quit => "quit", "Quit Sendito";
     NewRequest => "new_request", "Open a new unsaved HTTP request tab";
@@ -112,6 +113,7 @@ actions! {
     Import => "import", "Import a collection or a curl command";
     ExportCurl => "export_curl", "Copy the request as curl (secrets stay {{placeholders}})";
     FormatBody => "format_body", "Pretty-print the JSON body / message";
+    ToggleComment => "comment", "Comment or uncomment the selected lines";
     ExternalEdit => "external_edit", "Edit the focused text in $VISUAL or $EDITOR";
     MoveToSecret => "move_to_secret", "Move the plain value of the focused credential field into an environment secret";
     RevealSecrets => "reveal_secrets", "Show or hide credentials typed as plain text (with Hide plain secrets on)";
@@ -132,6 +134,8 @@ actions! {
     TreeDelete => "tree_delete", "Delete the selected item (asks first)";
     TreeMove => "tree_move", "Move the selected item to another folder";
     TreeFilter => "tree_filter", "Filter the tree by name";
+    TreeToggleMark => "tree_toggle_mark", "Mark or unmark the selected tree item for bulk actions";
+    TreeClearMarks => "tree_clear_marks", "Clear the marked tree items";
     ToggleFavorite => "toggle_favorite", "Add or remove the request from the favorites";
     CursorUp => "up", "Move up";
     CursorDown => "down", "Move down";
@@ -368,6 +372,7 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (Cancel, Global, Both, &["ctrl+w x"]),
         (EndStream, Global, Both, &["ctrl+w d"]),
         (WatchToggle, Global, Both, &["ctrl+w m"]),
+        (CompareResponse, Global, Both, &["ctrl+w D"]),
         (Save, Global, Both, &["ctrl+s", "ctrl+w s"]),
         (Quit, Global, Both, &["ctrl+w q", "ctrl+q"]),
         (NewRequest, Global, Both, &["ctrl+n", "ctrl+w t"]),
@@ -409,6 +414,7 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (Import, Global, Both, &["ctrl+w i"]),
         (ExportCurl, Global, Both, &["ctrl+w u"]),
         (FormatBody, Global, Both, &["ctrl+w f"]),
+        (ToggleComment, Global, Both, &["ctrl+w /"]),
         (ExternalEdit, Global, Both, &["ctrl+w O"]),
         (MoveToSecret, Global, Both, &["ctrl+w K"]),
         (RevealSecrets, Global, Both, &["ctrl+w *"]),
@@ -431,6 +437,8 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (TreeDelete, Tree, Both, &["delete", "x"]),
         (TreeMove, Tree, Both, &["m"]),
         (TreeFilter, Tree, Both, &["/"]),
+        (TreeToggleMark, Tree, Both, &["space"]),
+        (TreeClearMarks, Tree, Both, &["c"]),
         (ToggleFavorite, Tree, Both, &["f"]),
         (CursorUp, Tree, Conventional, &["up"]),
         (CursorUp, Tree, Vim, &["k", "up"]),
@@ -805,8 +813,10 @@ pub fn menu_entry(a: Action) -> (MenuGroup, &'static str) {
         Cancel => (G::Request, "cancel"),
         EndStream => (G::Request, "end stream"),
         WatchToggle => (G::Request, "watch"),
+        CompareResponse => (G::Request, "compare response"),
         Save => (G::Request, "save"),
         FormatBody => (G::Request, "format body"),
+        ToggleComment => (G::Request, "comment"),
         ExternalEdit => (G::Request, "edit in $EDITOR"),
         MoveToSecret => (G::Request, "move to secret"),
         RevealSecrets => (G::Request, "show secrets"),
@@ -854,6 +864,8 @@ pub fn menu_entry(a: Action) -> (MenuGroup, &'static str) {
         TreeDelete => (G::App, "delete"),
         TreeMove => (G::App, "move"),
         TreeFilter => (G::App, "filter"),
+        TreeToggleMark => (G::App, "mark"),
+        TreeClearMarks => (G::App, "clear marks"),
         ViewPretty => (G::App, "pretty view"),
         ViewRaw => (G::App, "raw view"),
         ViewHex => (G::App, "hex view"),

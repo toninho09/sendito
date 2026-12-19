@@ -17,6 +17,27 @@ const RUN_CANNOT_ASK: &str =
 impl App {
     /// `R` in the tree: runs the selected folder (for a request, its folder).
     pub(super) fn tree_run_folder(&mut self) {
+        if !self.tree.marked.is_empty() {
+            let marked = self.tree.marked.clone();
+            let rels: Vec<String> = self
+                .tree
+                .root
+                .all_requests()
+                .into_iter()
+                .filter(|r| {
+                    marked.contains(&r.rel)
+                        || marked.iter().any(|m| r.rel.starts_with(&format!("{m}/")))
+                })
+                .map(|r| r.rel.clone())
+                .collect();
+            if rels.is_empty() {
+                self.set_status("no requests in the marked items", StatusKind::Info);
+                return;
+            }
+            self.tree.clear_marks();
+            self.open_run_rels(rels);
+            return;
+        }
         let rel = match self.tree.selected_row() {
             Some(r) if r.is_folder() => r.rel.clone(),
             Some(r) => parent_rel(&r.rel).to_string(),
@@ -67,6 +88,19 @@ impl App {
         self.open_run(&folder, data.as_deref());
     }
 
+    /// Opens a run tab for an explicit list of requests (marked tree items).
+    pub(super) fn open_run_rels(&mut self, rels: Vec<String>) {
+        self.complete = None;
+        self.clear_transient_status();
+        let name = format!("Run {} selected", rels.len());
+        let id = self.alloc_id();
+        let view = RunView::new("", None, rels, Vec::new());
+        self.tabs.push(Tab::new_run(id, name, view));
+        self.set_active(self.tabs.len() - 1);
+        self.focus = Focus::ReqTabs;
+        self.start_run(id);
+    }
+
     /// Opens a run tab for `folder` and starts the run. `data` is a data
     /// file, relative to the collection root.
     pub(super) fn open_run(&mut self, folder: &str, data: Option<&str>) {
@@ -112,8 +146,39 @@ impl App {
     }
 
     /// Starts (or starts again) the run of the run tab `id` with the active
-    /// environment and empty runtime values.
+    /// environment and empty runtime values. Production mutations need
+    /// confirmation first.
     pub(super) fn start_run(&mut self, id: u64) {
+        let Some(t) = self.tab_by_id(id) else { return };
+        if t.running.is_some() {
+            return;
+        }
+        let Some(view) = t.run.as_ref() else { return };
+        let rels = view.rels.clone();
+        let needs =
+            self.active_env_production
+                && rels.iter().any(|rel| {
+                    self.project.coll.load(rel).ok().is_some_and(|r| {
+                        sendito_core::fingerprint::needs_production_confirmation(&r)
+                    })
+                });
+        if needs {
+            let env = self.active_env.clone().unwrap_or_default();
+            self.overlay = Some(Overlay::Confirm(Confirm::new(
+                "Production environment",
+                format!(
+                    "Run {} request(s) in environment \"{env}\" marked production? Mutating HTTP requests will be sent.",
+                    rels.len()
+                ),
+                vec!["Start run".into(), "Cancel".into()],
+                ConfirmAction::StartRun { tab: id },
+            )));
+            return;
+        }
+        self.start_run_now(id, false);
+    }
+
+    pub(super) fn start_run_now(&mut self, id: u64, allow_production: bool) {
         let project = self.project.clone();
         let env = self.active_env.clone();
         let tx = self.tx.clone();
@@ -131,6 +196,8 @@ impl App {
             env: env.clone(),
             mask_echoed_secrets: true,
             data: view.data.clone(),
+            allow_production,
+            audit_source: "tui",
             ..Default::default()
         };
         let task = rt.spawn(async move {
@@ -173,6 +240,7 @@ impl App {
             started: Instant::now(),
             streaming_input: false,
             bell_rang: false,
+            profile: None,
         });
         self.session_dirty = true;
     }
@@ -234,6 +302,9 @@ impl App {
         let msg = format!("run done{stopped}: {pass} passed, {fail} failed, {error} error(s)");
         if self.tabs.get(self.active).is_some_and(|t| t.id == id) {
             self.set_status(msg, kind);
+        }
+        if self.project.config.history.enabled {
+            self.load_profiles();
         }
     }
 

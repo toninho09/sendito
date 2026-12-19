@@ -184,6 +184,11 @@ pub struct Options {
     pub keep_output: bool,
     /// Read only the files of the collection (`RunCtx::confine_files`).
     pub confine_files: bool,
+    /// The user accepted production mutations (`--allow-production` or a
+    /// confirmation).
+    pub allow_production: bool,
+    /// `source` written to the production audit log.
+    pub audit_source: &'static str,
 }
 
 impl Default for Options {
@@ -201,6 +206,8 @@ impl Default for Options {
             data: Vec::new(),
             keep_output: false,
             confine_files: false,
+            allow_production: false,
+            audit_source: "folder",
         }
     }
 }
@@ -445,9 +452,16 @@ fn run_ctx(project: &Project, opts: &Options, name: String, path: Option<String>
     let mut ctx = RunCtx::of(project, name, path);
     if opts.no_history {
         ctx.history = None;
+        ctx.profile = None;
     }
     ctx.cookie_jar &= !opts.no_cookies;
     ctx.env = opts.env.clone();
+    let production = opts
+        .env
+        .as_deref()
+        .is_some_and(|e| project.envs.is_production(e));
+    ctx.set_production(production, opts.audit_source);
+    ctx.production_allowed = opts.allow_production;
     ctx.mask_echoed_secrets = opts.mask_echoed_secrets;
     ctx.confine_files = opts.confine_files;
     ctx

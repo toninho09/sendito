@@ -948,6 +948,41 @@ impl UserData for Req {
     }
 }
 
+/// A Lua syntax error found without running the script.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LuaIssue {
+    /// 1-based line, or 1 when the parser gives none.
+    pub line: usize,
+    pub message: String,
+}
+
+/// Compiles `code` in the sandbox without running it.
+pub fn check_lua(code: &str) -> Option<LuaIssue> {
+    if code.trim().is_empty() {
+        return None;
+    }
+    let (lua, _budget) = match sandbox() {
+        Ok(v) => v,
+        Err(e) => {
+            return Some(LuaIssue {
+                line: 1,
+                message: format!("Lua setup: {e}"),
+            });
+        }
+    };
+    if let Err(e) = lua.load(code).set_name("=check").into_function() {
+        let msg = error_text("check", &e);
+        let line = msg
+            .split(':')
+            .nth(1)
+            .and_then(|s| s.trim().parse::<usize>().ok())
+            .filter(|n| *n > 0)
+            .unwrap_or(1);
+        return Some(LuaIssue { line, message: msg });
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

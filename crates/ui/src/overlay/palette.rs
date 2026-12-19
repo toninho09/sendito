@@ -20,6 +20,11 @@ pub enum PaletteItem {
     Setting(SettingId),
     /// Opens the help on this page: an index into `Palette::help`.
     Help(usize),
+    /// A full-text search result; index into `App::search_hits`.
+    SearchHit {
+        index: usize,
+        kind: crate::search::SearchKind,
+    },
 }
 
 pub struct Palette {
@@ -101,6 +106,20 @@ pub const COMMANDS: &[(&str, &str)] = &[
     (":authtype", "Choose the auth type of the request"),
     (":grpcmethod", "Choose the gRPC service and method"),
     (":rescan", "Read the collection from disk again"),
+    (
+        ":diff [previous|example|history]",
+        "Compare the response with a previous response, a saved example or a history entry",
+    ),
+    (
+        ":watchset",
+        "Open the watch options: interval, stop conditions and condition expressions",
+    ),
+    (":problems", "List the local problems of the request"),
+    (":comment", "Comment or uncomment the selected lines"),
+    (
+        ":savesnippet [name]",
+        "Save the selected text as a snippet (project or global)",
+    ),
     (
         ":saveexample [name]",
         "Save the response on screen as an example of the request",
@@ -198,37 +217,45 @@ pub fn command_base(c: &str) -> (&str, bool) {
 
 impl Palette {
     pub fn visible(&self) -> Vec<usize> {
-        if let Some(query) = self.input.text().trim().strip_prefix("@snippet")
-            && (query.is_empty() || query.starts_with(char::is_whitespace))
-        {
-            let query = query.trim().to_lowercase();
-            return self
-                .items
-                .iter()
-                .enumerate()
-                .filter_map(|(i, (item, label, detail))| {
-                    (matches!(item, PaletteItem::Snippet(_))
-                        && (label.to_lowercase().contains(&query)
-                            || detail.to_lowercase().contains(&query)))
-                    .then_some(i)
-                })
-                .collect();
-        }
-        if let Some(query) = self.input.text().trim().strip_prefix("@history")
-            && (query.is_empty() || query.starts_with(char::is_whitespace))
-        {
-            let query = query.trim().to_lowercase();
-            return self
-                .items
-                .iter()
-                .enumerate()
-                .filter_map(|(i, (item, label, detail))| {
-                    (matches!(item, PaletteItem::History { .. })
-                        && (label.to_lowercase().contains(&query)
-                            || detail.to_lowercase().contains(&query)))
-                    .then_some(i)
-                })
-                .collect();
+        let input_text = self.input.text();
+        let trimmed = input_text.trim();
+        if let Some(rest) = trimmed.strip_prefix('@') {
+            let mut it = rest.splitn(2, char::is_whitespace);
+            let word = it.next().unwrap_or("");
+            if let Some(kind) = crate::search::SearchKind::parse_prefix(word) {
+                let query = it.next().unwrap_or("").trim().to_lowercase();
+                let has_hits = |k: crate::search::SearchKind| {
+                    self.items.iter().any(|(item, _, _)| {
+                        matches!(item, PaletteItem::SearchHit { kind, .. } if *kind == k)
+                    })
+                };
+                let snippet_hits = has_hits(crate::search::SearchKind::Snippet);
+                let history_hits = has_hits(crate::search::SearchKind::History);
+                return self
+                    .items
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, (item, label, detail))| {
+                        let ok = match item {
+                            PaletteItem::Snippet(_)
+                                if kind == crate::search::SearchKind::Snippet && !snippet_hits =>
+                            {
+                                label.to_lowercase().contains(&query)
+                                    || detail.to_lowercase().contains(&query)
+                            }
+                            PaletteItem::History { .. }
+                                if kind == crate::search::SearchKind::History && !history_hits =>
+                            {
+                                label.to_lowercase().contains(&query)
+                                    || detail.to_lowercase().contains(&query)
+                            }
+                            PaletteItem::SearchHit { kind: k, .. } if *k == kind => true,
+                            _ => false,
+                        };
+                        ok.then_some(i)
+                    })
+                    .collect();
+            }
         }
         let q = self.input.text().to_lowercase();
         let q = q.trim();
@@ -293,12 +320,15 @@ impl Palette {
             .items
             .iter()
             .enumerate()
-            .filter(|(_, (it, label, detail))| {
-                !matches!(it, PaletteItem::History { .. } | PaletteItem::Snippet(_))
-                    && (q.is_empty()
+            .filter(|(_, (it, label, detail))| match it {
+                PaletteItem::History { .. } | PaletteItem::Snippet(_) => false,
+                PaletteItem::SearchHit { .. } => !q.is_empty(),
+                _ => {
+                    q.is_empty()
                         || fuzzy(&label.to_lowercase(), q)
                         || fuzzy(&detail.to_lowercase(), q)
-                        || matches!(it, PaletteItem::Help(page) if in_text(*page)))
+                        || matches!(it, PaletteItem::Help(page) if in_text(*page))
+                }
             })
             .map(|(i, _)| i)
             .collect();
@@ -325,5 +355,66 @@ impl Palette {
             v.insert(0, help);
         }
         v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn palette(input: &str, items: Vec<(PaletteItem, String, String)>) -> Palette {
+        Palette {
+            input: TextEditor::single(input),
+            items,
+            sel: 0,
+            scroll: 0,
+            armed: true,
+            inert: Vec::new(),
+            help: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn search_hits_are_not_filtered_by_the_short_label() {
+        let item = PaletteItem::SearchHit {
+            index: 0,
+            kind: crate::search::SearchKind::Body,
+        };
+        let p = palette(
+            "@body foo bar",
+            vec![(item, "Body: x: foo".into(), "a.toml:1".into())],
+        );
+        assert_eq!(p.visible(), vec![0]);
+        let item = PaletteItem::SearchHit {
+            index: 0,
+            kind: crate::search::SearchKind::Body,
+        };
+        let p = palette(
+            "foo bar",
+            vec![(item, "Body: x: foo".into(), "a.toml:1".into())],
+        );
+        assert_eq!(p.visible(), vec![0]);
+    }
+
+    #[test]
+    fn prefix_search_does_not_duplicate_snippet_or_history_rows() {
+        let legacy = PaletteItem::Snippet("body".into());
+        let hit = PaletteItem::SearchHit {
+            index: 0,
+            kind: crate::search::SearchKind::Snippet,
+        };
+        let p = palette(
+            "@snippet foo",
+            vec![
+                (legacy.clone(), "Snippet: x".into(), "txt".into()),
+                (hit, "Snippet: x: foo".into(), "x:1".into()),
+            ],
+        );
+        assert_eq!(p.visible(), vec![1]);
+        let p = palette(
+            "@snippet",
+            vec![(legacy, "Snippet: x".into(), "txt".into())],
+        );
+        assert_eq!(p.visible(), vec![0]);
     }
 }

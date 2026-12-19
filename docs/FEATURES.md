@@ -27,6 +27,13 @@ requests as plain TOML files that you can version in git.
 | Import (Postman / Insomnia / Bruno / OpenAPI / `.http` / HAR / curl) | yes | `sendito import` | [Import and export](#import-and-export) |
 | Export (curl / `.http` / code / HAR) | yes | `sendito curl`, `sendito http`, `sendito code`, `sendito har` | [Import and export](#import-and-export) |
 | History | yes | `run` records it | [Storage](#storage) |
+| Response diff (previous, example, history) | yes | — | [HTTP](#http) |
+| Local diagnostics and comments | yes | — | [TUI](#tui) |
+| Full-text search of requests, envs, examples, history, snippets | yes | — | [TUI](#tui) |
+| Production environments and audit | yes | `--allow-production` | [Variables and secrets](#variables-and-secrets) |
+| Execution profiles | yes | recorded by `run` | [Storage](#storage) |
+| List/show collection and CLI help | — | `sendito list`, `sendito show`, `sendito help` | [CLI](../docs/CLI.md) |
+| Watch a request with conditions | yes (`:watchset`) | `sendito watch` | [HTTP](#http) |
 | Cookie jar | yes | `--no-cookies` | [HTTP](#http) |
 | OAuth 2 (HTTP) | yes | `sendito auth` | [HTTP](#http) |
 | OAuth 2.1 (MCP) | yes | `sendito mcp login` | [MCP](#mcp) |
@@ -209,7 +216,32 @@ The wire rules are exact and spelled out in
   a cookie does not leave its scope.
 
 **Watch**: `Ctrl+W m` or `:watch [seconds]` re-sends the active HTTP request on
-an interval (`[ui] watch_interval_s`, default 5, also in Settings). The status
+an interval (`[ui] watch_interval_s`, default 5, also in Settings). `:watchset`
+opens the watch options: interval presets (`1s`, `2s`, `5s`, `10s`, `30s`, `60s`),
+stop on request error or failed assertion, stop on status change, stop on body
+change, and stop when a response matches an assertion condition or a jq
+expression. `sendito watch <request> --interval <s> --when '<assertion>'
+--when-jq '<jq>' [--exec '<sh command>'] [--exit-on-match]` runs the same checks
+without the UI; `--exec` runs only when the condition goes from false to true,
+receives `SENDITO_WATCH_STATUS`, `SENDITO_WATCH_TIME_MS`,
+`SENDITO_WATCH_SIZE`, `SENDITO_WATCH_PATH` and `SENDITO_WATCH_ENV`, and never
+runs with the SQL-like body in the command text. Watch repeats write no history
+or profile.
+**Diff**: `Ctrl+W D` or `:diff [previous|example|history]` compares the current
+response with the response before it in the tab, a saved example or a history
+entry. The **Diff** response tab shows status, time, size, header changes and a
+unified line diff of the pretty body (`+` added, `-` removed, `~` metadata);
+body and JSON folding/search work in the view. `previous` is kept in memory up
+to 8 MiB per response; example and history responses are compared in their
+masked, cut form.
+**Production environments**: an environment file can set `production = true`
+(the environment editor has a **Production** row and the top bar shows `PROD`).
+HTTP `POST`, `PUT`, `PATCH` and `DELETE` ask for confirmation with the focus on
+Cancel. Every send on a production environment is appended to
+`.sendito/audit.jsonl` with secrets masked and no body or headers. In the CLI,
+`run`, `watch` and `serve` refuse mutating HTTP requests on production without
+`--allow-production` (exit 3, or an MCP error).
+ The status
 line shows `↻ n s` and the Timing tab adds a sparkline. It stops on cancel, tab
 close, environment change or unresolved variables, and is not written to
 history. Each repeat compares JSON values with the previous response. Pretty view
@@ -789,6 +821,12 @@ switches between them; an empty script shows "(empty)".
   does not parse says why. A config change applies live (key bindings, vim
   mode, theme, collection name and ignore list); a new theme file appears
   in the theme list.
+* **Profiles** (`.sendito/profiles.jsonl`, gitignored): each normal response
+  records its time and size under a fingerprint of the request kind, method,
+  target template and environment (no variable values or body). The Timing tab
+  shows the run count, median and sparkline for that fingerprint; a run that is
+  at least 1.5x and 50 ms slower or faster than the last one adds a notice to
+  the status line. Watch repeats and `--no-history` do not write profiles.
 * **History** (`.sendito/history.jsonl`, gitignored): one JSON object per sent
   request, the request as written with `{{variables}}`, trimmed at
   `[history] max_entries` (default 10 000) plus 10 % slack. An HTTP entry
@@ -1058,11 +1096,47 @@ Import gaps are listed in [DEBT.md](DEBT.md).
   entry to run it; `Esc` or a click elsewhere closes it.
 * **Search request history**: Press `/` in History to filter its entries.
   Type `@history` in the command palette to search and open an entry without resending it.
+* **Search everything**: typing in the command palette also searches request
+  fields (body, headers, scripts, descriptions), folder settings, environment
+  names and non-secret plain values, saved examples, snippets, and history
+  entries and their saved response bodies (up to 16 MiB, secrets already
+  masked). Prefixes narrow the search: `@body`, `@header`, `@script`, `@env`,
+  `@folder`, `@desc`, `@example`, `@history`, `@snippet`. Matches show a line
+  snippet and the path:line; Enter opens the request at the field and line,
+  the environment editor at the row, the folder tab, the example, the history
+  response or inserts the snippet. Secret values from `secrets.toml`, the
+  keychain, file sources and `.env` are never read by the index.
+* **Local diagnostics and comments**: after a 300 ms pause, the request is
+  checked locally without sending: JSON bodies, GraphQL queries, Lua pre/post
+  scripts (syntax only), JSONPath/XPath/regex expressions in Scripts rows, the
+  active jq bar and `{{placeholders}}` in request fields (undefined names,
+  empty `{{}}`, failing calls; Lua code is not a template and its braces are
+  not checked as placeholders). The
+  bottom border shows `⚠ N problems` (or the JSON error); clicking it or
+  `:problems` opens the list, where Enter jumps to the field and position.
+  Diagnostics never block a send. `Ctrl+W /` or `:comment` comments or
+  uncomments the selected lines in GraphQL (`#`) and Lua (`--`) editors as one
+  undo step.
+* **Multi-selection in the tree**: `Space` marks or unmarks a request or
+  folder and `c` clears the marks; the footer shows the count. While marks
+  exist, `x`/Delete deletes all marked items after one confirmation, `m` moves
+  them (pre-checking collisions), `d` duplicates them, `f` toggles favorites of
+  the marked requests, `R` runs all marked requests in one run tab, and
+  `Ctrl+W u` copies the marked HTTP requests as curl commands separated by a
+  blank line. Marks drop descendants of marked folders.
+* **Tab status**: each request tab with a response shows a compact status and
+  time after its title: the HTTP code coloured by class (`2xx` ok, `3xx`
+  accent, `4xx`/`5xx` error), `✓`/`✗` for other kinds, and the duration in ms;
+  the running spinner still replaces the close button while a request runs.
+* **Snippets**: save the selected text with `:savesnippet [name]`: choose the
+  language and Project or Global scope, see the target path and existing-file
+  check, and write `<name>.<lang>` under `.sendito/snippets/` or the global
+  `snippets/` directory. Existing files are never replaced. Open the palette
+  and type `@snippet` to search saved snippets; choose one to insert it into
+  the focused text field. Use `Tab` and `Shift+Tab` to move between numbered
+  fields. See [Snippets](../FORMAT.md#snippets).
 * **Inspect a response value**: Press `v` in Body or Headers to open the value at the cursor.
   Press `y` to copy it. Press `f` to switch between raw and formatted JSON.
-* **Snippets**: Open the palette and type `@snippet` to search saved snippets.
-  Choose one to insert it into the focused text field. Use `Tab` and
-  `Shift+Tab` to move between numbered fields. See [Snippets](../FORMAT.md#snippets).
 * **Find and replace** in a multi-line editor (the body, a GraphQL query, a
   Lua script, a message): `Ctrl+F`, or `/` in vim normal mode, opens a bar
   under the editor. Typing selects the first match from the cursor and the
@@ -1314,6 +1388,15 @@ that file has an error.
 * **Debug log**: `--debug[=FILE]` writes the errors, the warnings, each panic
   and one line per send to a file, to attach to a bug report
   ([CLI.md](CLI.md#debug-log)).
+* **Collection commands**: `sendito list [PATH] [--json]` lists requests (JSON
+  adds folders and environments with production and variable counts);
+  `sendito show <request> [--env NAME] [--json]` prints metadata and TOML
+  without sending; `sendito help [TOPIC]` prints a help section or lists topics.
+* **Selective folder runs**: `--only-failed <report.json>` reruns only entries
+  whose `outcome` is not `pass` in a JSON report; `--changed [REF]` runs only
+  requests changed since `REF` (default `HEAD`, including staged, unstaged and
+  untracked files, changed `folder.toml` folders and changed active
+  environment/config). The two filters intersect.
 * **Shell completions**: `sendito completions <shell>` prints a script for
   bash, zsh, fish, elvish or PowerShell; `sendito man` prints the man page.
 

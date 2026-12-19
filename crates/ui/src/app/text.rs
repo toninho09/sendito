@@ -5,9 +5,10 @@ use super::*;
 /// What confirming a prompt does, for its button and the hint row.
 pub fn prompt_verb(a: &PromptAction) -> &'static str {
     match a {
-        PromptAction::SaveAs { .. } | PromptAction::SaveHistory(_) | PromptAction::SaveBody => {
-            "save"
-        }
+        PromptAction::SaveAs { .. }
+        | PromptAction::SaveHistory(_)
+        | PromptAction::SaveBody
+        | PromptAction::SaveSnippet { .. } => "save",
         PromptAction::NewFolder { .. } | PromptAction::NewRequest { .. } | PromptAction::NewEnv => {
             "create"
         }

@@ -50,6 +50,7 @@ pub(crate) struct ServeFlags {
     pub(crate) no_send: bool,
     pub(crate) no_history: bool,
     pub(crate) no_cookies: bool,
+    pub(crate) allow_production: bool,
 }
 
 impl ServeFlags {
@@ -429,6 +430,7 @@ mod tests {
             no_send: false,
             no_history: true,
             no_cookies: true,
+            allow_production: false,
         };
         let keychain = Arc::new(sendito_store::env::MemoryKeychain::default());
         let s = Server::open(dir.path().to_path_buf(), keychain, None, flags);
