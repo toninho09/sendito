@@ -635,6 +635,31 @@ fn overlays() {
         h.key("esc ctrl+w i");
         snap_in(Area::Dialog, "import", h);
         h.key("esc");
+        // A spec imported twice: the second import updates the request it
+        // still has and reports the one the spec lost.
+        let spec = h.dir.path().join("demo.yaml");
+        std::fs::write(
+            &spec,
+            r#"{"openapi":"3.0.0","info":{"title":"Demo"},"servers":[{"url":"https://api.example.test"}],"paths":{
+"/orders/{id}":{"get":{"operationId":"getOrder","summary":"Read one order","parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]}},
+"/orders":{"post":{"operationId":"createOrder"}}}}"#,
+        )
+        .unwrap();
+        h.key("ctrl+w i");
+        h.paste(&spec.display().to_string());
+        h.key("f5");
+        h.key("esc");
+        std::fs::write(
+            &spec,
+            r#"{"openapi":"3.0.0","info":{"title":"Demo"},"servers":[{"url":"https://api.example.test"}],"paths":{
+"/orders/{oid}":{"get":{"operationId":"getOrder","summary":"Read one order","parameters":[{"name":"oid","in":"path","required":true,"schema":{"type":"string"}}]}}}}"#,
+        )
+        .unwrap();
+        h.key("ctrl+w i");
+        h.paste(&spec.display().to_string());
+        h.key("f5");
+        snap_in(Area::Dialog, "import_report_reimport", h);
+        h.key("esc");
         open(h, "get order");
         h.key("f5");
         snap_in(Area::Dialog, "confirm_unresolved", h);

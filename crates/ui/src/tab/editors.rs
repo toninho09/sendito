@@ -929,6 +929,7 @@ impl Editors {
                         verify_tls: self.verify,
                         cookies: self.cookies,
                     },
+                    origin: None,
                     common: self.common(),
                 })
             }

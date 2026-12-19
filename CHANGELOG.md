@@ -4,6 +4,11 @@
 
 ### Quality-of-life
 
+* An OpenAPI/Swagger import writes an `[origin]` table (spec file, method,
+  path, `operationId`) into each HTTP request. Importing the same file again
+  updates the requests it still has — the generated URL, params, headers and
+  body follow the spec while the rest of the file keeps the user's edits —
+  and the report lists the requests the spec dropped under "Needs action".
 * The command palette remembers the commands it ran in a session: `Ctrl+Up` brings the previous entry
   back, `Ctrl+Down` walks forward and restores the draft. The history keeps the last 100 entries in
   memory only.

@@ -148,28 +148,48 @@ impl App {
             self.import_curl(t);
             return Ok(());
         }
-        let (format, result) = if t.starts_with('{') {
-            sendito_import::import_json(t)?
+        let (format, result, spec) = if t.starts_with('{') {
+            let (f, r) = sendito_import::import_json(t)?;
+            (f, r, None)
         } else {
-            sendito_import::import_path(&self.import_path(t))?
+            let p = self.import_path(t);
+            let (f, r) = sendito_import::import_path(&p)?;
+            (f, r, Some(p))
         };
-        let rep = sendito_import::write(&result, &self.project.coll, Some(&self.project.envs), "")
-            .map_err(|e| e.to_string())?;
+        let rep = sendito_import::write(
+            &result,
+            &self.project.coll,
+            Some(&self.project.envs),
+            "",
+            spec.as_deref(),
+        )
+        .map_err(|e| e.to_string())?;
         self.overlay = None;
         self.rescan();
         self.refresh_stamps();
         self.tree.select_rel(&rep.folder);
         self.refresh_names();
         let here = self.project.name.clone();
-        let mut text = format!(
-            "{} collection \"{}\" imported as the folder {}/ in this collection ({here}).\n\n  requests:  {}\n  folders:   {}\n  variables: {} (collection variables)\n",
-            format.label(),
-            result.root.name,
-            rep.folder,
-            rep.requests,
-            rep.folders,
-            rep.variables
-        );
+        let mut text = if rep.folder.is_empty() {
+            format!(
+                "{} collection \"{}\" updated in this collection ({here}).\n\n  requests:  {}\n  folders:   {}\n  variables: {} (collection variables)\n",
+                format.label(),
+                result.root.name,
+                rep.requests,
+                rep.folders,
+                rep.variables
+            )
+        } else {
+            format!(
+                "{} collection \"{}\" imported as the folder {}/ in this collection ({here}).\n\n  requests:  {}\n  folders:   {}\n  variables: {} (collection variables)\n",
+                format.label(),
+                result.root.name,
+                rep.folder,
+                rep.requests,
+                rep.folders,
+                rep.variables
+            )
+        };
         if rep.environments > 0 {
             text.push_str(&format!("  environments: {}\n", rep.environments));
         }
@@ -182,6 +202,24 @@ impl App {
             text.push_str(&format!(
                 "  environment {original:?} imported as {renamed:?}\n"
             ));
+        }
+        if !rep.updated.is_empty() {
+            text.push_str(&format!(
+                "\nUpdated ({}) — the spec changed the generated fields; your edits stay:\n\n",
+                rep.updated.len()
+            ));
+            for name in &rep.updated {
+                text.push_str(&format!("• {name}\n"));
+            }
+        }
+        if !rep.needs_action.is_empty() {
+            text.push_str(&format!(
+                "\nNeeds action ({}) — the spec no longer has them; keep or delete by hand:\n\n",
+                rep.needs_action.len()
+            ));
+            for line in &rep.needs_action {
+                text.push_str(&format!("• {line}\n"));
+            }
         }
         if result.skipped.is_empty()
             && rep.variable_conflicts.is_empty()
@@ -241,16 +279,28 @@ impl App {
         self.show_report(&format!("{} import", format.label()), &text);
         let notes = result.skipped.len();
         if let Some(Overlay::Report(r)) = &mut self.overlay {
-            r.close_status = Some(format!(
-                "imported {} requests into {}/{}",
-                rep.requests,
-                rep.folder,
-                if notes == 0 {
-                    String::new()
-                } else {
-                    format!(" · {notes} entries to review (:report shows them again)")
-                }
-            ));
+            r.close_status = Some(if rep.folder.is_empty() {
+                format!(
+                    "updated {} requests{}",
+                    rep.updated.len(),
+                    if notes == 0 {
+                        String::new()
+                    } else {
+                        format!(" · {notes} entries to review (:report shows them again)")
+                    }
+                )
+            } else {
+                format!(
+                    "imported {} requests into {}/{}",
+                    rep.requests,
+                    rep.folder,
+                    if notes == 0 {
+                        String::new()
+                    } else {
+                        format!(" · {notes} entries to review (:report shows them again)")
+                    }
+                )
+            });
         }
         Ok(())
     }

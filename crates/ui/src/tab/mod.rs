@@ -492,6 +492,7 @@ mod tests {
         Request::Http(HttpRequest {
             method: "POST".into(),
             url: "{{base}}/x".into(),
+            origin: None,
             params: vec![KeyValue::new("a", "1"), KeyValue::new("b", "2").disabled()],
             headers: vec![KeyValue::new("X", "y")],
             body: Body::Multipart {

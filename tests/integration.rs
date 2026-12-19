@@ -157,7 +157,7 @@ fn postman_import_has_no_unexplained_losses() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     sendito_store::init::init(dir.path()).unwrap_or_else(|e| panic!("{e}"));
     let coll = sendito_store::Collection::new(dir.path(), vec![]);
-    let rep = sendito_import::write(&r, &coll, None, "").unwrap_or_else(|e| panic!("{e}"));
+    let rep = sendito_import::write(&r, &coll, None, "", None).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(rep.requests, 32);
     // Review artifacts: the imported files and the report.
     let review = root().join("target/corpus/import/postman");
@@ -1792,7 +1792,7 @@ fn openapi_yaml_file_imports_into_the_collection() {
         "t",
         std::sync::Arc::new(sendito_store::env::MemoryKeychain::default()),
     );
-    let rep = sendito_import::write(&result, &coll, Some(&envs), "").unwrap();
+    let rep = sendito_import::write(&result, &coll, Some(&envs), "", None).unwrap();
     assert_eq!((rep.requests, rep.environments), (1, 2));
     let chain = coll.chain("Shop/orders/getOrder.toml").unwrap();
     assert!(matches!(chain[0].1.auth, sendito_core::Auth::Bearer { .. }));

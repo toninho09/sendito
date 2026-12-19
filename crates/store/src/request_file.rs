@@ -16,6 +16,17 @@ pub(crate) struct RawKv {
     enabled: bool,
 }
 
+/// The `[origin]` table of an imported request: the OpenAPI operation the
+/// import built the request from.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawOrigin {
+    file: String,
+    method: String,
+    path: String,
+    operation: Option<String>,
+}
+
 fn yes() -> bool {
     true
 }
@@ -294,6 +305,7 @@ fn write_mqtt_message(w: &mut Writer, m: &MqttMessage) {
 struct RawRequest {
     kind: String,
     description: Option<String>,
+    origin: Option<RawOrigin>,
     method: Option<String>,
     url: Option<String>,
     target: Option<String>,
@@ -543,6 +555,12 @@ pub fn parse(text: &str) -> Result<Request, String> {
                 verify_tls: r.options.verify_tls.unwrap_or(true),
                 cookies: r.options.cookies,
             },
+            origin: r.origin.take().map(|o| Origin {
+                file: o.file,
+                method: o.method,
+                path: o.path,
+                operation: o.operation,
+            }),
             common,
         })),
         "sse" if r.method.is_some() || r.body.is_some() => {
@@ -820,6 +838,15 @@ pub fn to_toml(req: &Request) -> String {
             w.str("method", &h.method);
             w.str("url", &h.url);
             write_description(&mut w, req.description());
+            if let Some(o) = &h.origin {
+                w.table("origin");
+                w.str("file", &o.file);
+                w.str("method", &o.method);
+                w.str("path", &o.path);
+                if let Some(op) = &o.operation {
+                    w.str("operation", op);
+                }
+            }
             let o = &h.options;
             let own = o.timeout_ms.is_some()
                 || !o.follow_redirects
@@ -1209,6 +1236,7 @@ mod tests {
         Request::Http(HttpRequest {
             method: "POST".into(),
             url: "{{base}}/upload?x=1".into(),
+            origin: None,
             params: vec![
                 KeyValue::new("q", "a b"),
                 KeyValue::new("off", "").disabled(),

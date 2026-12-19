@@ -335,7 +335,28 @@ request:set_header("X-Trace", vars.get("trace"))
 post = '''
 test("status is 200", response.status == 200)
 '''
+
+[origin]                        # optional: written by `sendito import` for an
+file = "spec.yaml"              # OpenAPI/Swagger import; see "Import origin"
+method = "GET"
+path = "/orders/{id}"
+operation = "getOrder"          # only when the spec has an operationId
 ```
+
+### Import origin
+
+An HTTP request imported from an OpenAPI or Swagger spec carries an
+`[origin]` table. `file` is the spec path relative to the collection root
+(outside the root: an absolute path). `method` and `path` are the operation's
+HTTP method and the path as the spec writes it (`{id}`, not `{{id}}`).
+`operation` is the spec's `operationId`, and is absent when the operation has
+none. The origin is metadata: it never reaches the wire.
+
+Importing the same file again matches each stored request by `operation` when
+both have one, else by `method` and `path`. The import refreshes the fields
+it generates — URL, params, headers, body — and keeps every field the user
+changed outside them, such as the description. A stored request the spec no
+longer has stays on disk; the import report lists it under "Needs action".
 
 ### Script sources
 

@@ -412,27 +412,253 @@ pub struct WriteReport {
     pub environments: usize,
     pub variable_conflicts: Vec<String>,
     pub renamed_environments: Vec<(String, String)>,
+    /// OpenAPI re-import: requests whose generated fields were rewritten,
+    /// as their collection paths.
+    pub updated: Vec<String>,
+    /// OpenAPI re-import: requests of this spec that the spec no longer has.
+    pub needs_action: Vec<String>,
+}
+
+/// The stable name of a spec file: relative to the collection root when the
+/// spec lives in it, else its path as given.
+fn spec_file_of(coll: &Collection, spec: &Path) -> String {
+    let abs = std::fs::canonicalize(spec).unwrap_or_else(|_| spec.to_path_buf());
+    let root = std::fs::canonicalize(&coll.root).unwrap_or_else(|_| coll.root.clone());
+    if let Ok(rest) = abs.strip_prefix(&root) {
+        return rest
+            .to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/");
+    }
+    abs.to_string_lossy().into_owned()
+}
+
+/// How an imported request links to the operation it came from: by
+/// `operationId` when the spec has one, else by `method` and `path`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum OpKey {
+    Id(String),
+    MethodPath(String, String),
+}
+
+fn origin_key(o: &sendito_core::model::Origin) -> OpKey {
+    match &o.operation {
+        Some(id) => OpKey::Id(id.clone()),
+        None => OpKey::MethodPath(o.method.clone(), o.path.clone()),
+    }
+}
+
+/// A request in the collection that a spec import built.
+struct ExistingOrigin {
+    rel: String,
+    name: String,
+    request: sendito_core::model::HttpRequest,
+}
+
+/// The match state of one re-import: the requests of the collection built
+/// from a spec, the ones this import matched, and the rewrites it queued.
+struct MatchState {
+    existing: Vec<ExistingOrigin>,
+    used: Vec<bool>,
+    updated: Vec<(String, sendito_core::model::HttpRequest)>,
+    file: String,
+}
+
+impl MatchState {
+    /// The first unmatched request whose origin names the same operation.
+    fn take_match(&mut self, o: &sendito_core::model::Origin) -> Option<usize> {
+        let key = origin_key(o);
+        for (i, e) in self.existing.iter().enumerate() {
+            if self.used[i] {
+                continue;
+            }
+            if let Some(eo) = &e.request.origin
+                && origin_key(eo) == key
+            {
+                self.used[i] = true;
+                return Some(i);
+            }
+        }
+        None
+    }
+}
+
+/// Copies the fields the spec generates over an existing request: the path of
+/// the URL (after the base variable), the params, the headers and the body.
+/// Name, folder, description, auth, scripts, examples and options stay.
+fn apply_generated(
+    existing: &sendito_core::model::HttpRequest,
+    generated: &sendito_core::model::HttpRequest,
+    file: &str,
+) -> sendito_core::model::HttpRequest {
+    const BASE: &str = "{{baseUrl}}";
+    let mut up = existing.clone();
+    if let Some((_, path)) = generated.url.split_once(BASE)
+        && let Some(i) = existing.url.find(BASE)
+    {
+        up.url = format!("{}{}", &existing.url[..i + BASE.len()], path);
+    } else {
+        up.url = generated.url.clone();
+    }
+    up.params = generated.params.clone();
+    up.headers = generated.headers.clone();
+    up.body = generated.body.clone();
+    if let Some(o) = &generated.origin {
+        up.origin = Some(sendito_core::model::Origin {
+            file: file.to_string(),
+            ..o.clone()
+        });
+    }
+    up
+}
+
+/// The tree to write fresh on a re-import: matched requests leave it and the
+/// folders that keep nothing go with them. The examples of the kept requests
+/// follow their new index.
+fn plan_folder(f: &ImportFolder, st: &mut MatchState) -> ImportFolder {
+    let mut out = ImportFolder {
+        name: f.name.clone(),
+        settings: f.settings.clone(),
+        ..Default::default()
+    };
+    for sub in &f.folders {
+        let p = plan_folder(sub, st);
+        if !p.requests.is_empty() || !p.folders.is_empty() {
+            out.folders.push(p);
+        }
+    }
+    for (i, (name, req)) in f.requests.iter().enumerate() {
+        let mut matched = false;
+        if let Request::Http(h) = req
+            && let Some(o) = &h.origin
+            && let Some(j) = st.take_match(o)
+        {
+            matched = true;
+            let e = &st.existing[j];
+            let up = apply_generated(&e.request, h, &st.file);
+            if up != e.request {
+                st.updated.push((e.rel.clone(), up));
+            }
+        }
+        if matched {
+            continue;
+        }
+        let ni = out.requests.len();
+        let mut fresh = req.clone();
+        if let Request::Http(h) = &mut fresh
+            && let Some(o) = &mut h.origin
+        {
+            o.file = st.file.clone();
+        }
+        out.requests.push((name.clone(), fresh));
+        if let Some(ex) = f.examples.get(&i) {
+            out.examples.insert(ni, ex.clone());
+        }
+    }
+    out
+}
+
+/// The tree to write when there is no spec file: the origin of every request
+/// goes, so the file on disk holds only what it defines.
+fn strip_origins(f: &ImportFolder) -> ImportFolder {
+    let mut out = ImportFolder {
+        name: f.name.clone(),
+        settings: f.settings.clone(),
+        ..Default::default()
+    };
+    for sub in &f.folders {
+        out.folders.push(strip_origins(sub));
+    }
+    for (i, (name, req)) in f.requests.iter().enumerate() {
+        let req = match req {
+            Request::Http(h) => Request::Http(sendito_core::model::HttpRequest {
+                origin: None,
+                ..h.clone()
+            }),
+            other => other.clone(),
+        };
+        out.requests.push((name.clone(), req));
+        if let Some(ex) = f.examples.get(&i) {
+            out.examples.insert(i, ex.clone());
+        }
+    }
+    out
 }
 
 /// Writes an import under `parent` in a new folder named after the root.
+/// `spec` is the OpenAPI document file: it links every imported request to
+/// its operation, and a second import of the same spec updates the requests
+/// it finds instead of duplicating them.
 pub fn write(
     result: &ImportResult,
     coll: &Collection,
     envs: Option<&Envs>,
     parent: &str,
+    spec: Option<&Path>,
 ) -> Result<WriteReport, sendito_store::StoreError> {
     sendito_store::collection::validate_rel(parent)?;
     let mut rep = WriteReport::default();
+    let spec_file = spec.map(|p| spec_file_of(coll, p));
+    // The requests of the collection that a spec import built.
+    let mut existing: Vec<ExistingOrigin> = Vec::new();
+    if spec_file.is_some() {
+        for rel in coll.requests_under("")? {
+            if let Ok(Request::Http(h)) = coll.load(&rel)
+                && h.origin.is_some()
+            {
+                existing.push(ExistingOrigin {
+                    name: sendito_store::collection::name_of(&rel)
+                        .trim_end_matches(".toml")
+                        .to_string(),
+                    rel,
+                    request: h,
+                });
+            }
+        }
+    }
+    // Update the matched requests, prune them from the fresh tree, and list
+    // the requests of this spec that the spec no longer has.
+    let pending;
+    if let Some(file) = &spec_file {
+        let len = existing.len();
+        let mut st = MatchState {
+            existing,
+            used: vec![false; len],
+            updated: Vec::new(),
+            file: file.clone(),
+        };
+        pending = plan_folder(&result.root, &mut st);
+        for (rel, req) in st.updated {
+            let name = sendito_store::collection::name_of(&rel)
+                .trim_end_matches(".toml")
+                .to_string();
+            coll.save(&rel, &Request::Http(req))?;
+            rep.updated.push(name);
+        }
+        for (i, e) in st.existing.iter().enumerate() {
+            let Some(o) = &e.request.origin else {
+                continue;
+            };
+            if !st.used[i] && o.file == *file {
+                rep.needs_action
+                    .push(format!("\"{}\" is not in the spec any more", e.name));
+            }
+        }
+    } else {
+        pending = strip_origins(&result.root);
+    }
+    let has_tree = !pending.requests.is_empty() || !pending.folders.is_empty();
     let mut taken: Vec<String> = std::fs::read_dir(coll.abs(parent))
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
-    let name = safe_folder_name(&result.root.name, &mut taken);
-    let rel = coll.create_folder(parent, &name)?;
-    rep.folder = rel.clone();
-    write_folder(&result.root, coll, &rel, &mut rep)?;
+    if has_tree {
+        let name = safe_folder_name(&pending.name, &mut taken);
+        let rel = coll.create_folder(parent, &name)?;
+        rep.folder = rel.clone();
+        write_folder(&pending, coll, &rel, &mut rep)?;
+    }
     if let Some(envs) = envs
         && !result.variables.is_empty()
     {
@@ -558,7 +784,7 @@ mod tests {
             environments: vec![],
             skipped: vec![],
         };
-        let rep = write(&result, &coll, Some(&envs), "").unwrap();
+        let rep = write(&result, &coll, Some(&envs), "", None).unwrap();
         assert_eq!(rep.folder, "API-v1");
         assert_eq!((rep.requests, rep.folders, rep.variables), (4, 1, 1));
         assert!(d.path().join("API-v1/Users/list (2).toml").is_file());
@@ -575,7 +801,7 @@ mod tests {
             result.root.settings
         );
         // A second import gets a fresh folder and does not duplicate variables.
-        let rep2 = write(&result, &coll, Some(&envs), "").unwrap();
+        let rep2 = write(&result, &coll, Some(&envs), "", None).unwrap();
         assert_eq!(rep2.folder, "API-v1 (2)");
         assert_eq!(rep2.variables, 0);
         assert_eq!(result.root.count_requests(), 4);
@@ -597,7 +823,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let rep = write(&result, &coll, None, "").unwrap();
+        let rep = write(&result, &coll, None, "", None).unwrap();
         assert_eq!(rep.folders, 1);
         assert!(
             d.path()

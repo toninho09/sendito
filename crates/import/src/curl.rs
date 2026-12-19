@@ -513,6 +513,7 @@ pub fn import(cmd: &str) -> Result<CurlImport, CurlError> {
             body,
             auth,
             options,
+            origin: None,
             common: RequestCommon::default(),
         },
         notes,

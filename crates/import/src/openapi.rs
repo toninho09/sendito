@@ -353,6 +353,16 @@ fn operation(
     let mut req = HttpRequest {
         method: method.to_ascii_uppercase(),
         url: format!("{{{{baseUrl}}}}{}", template_path(path)),
+        origin: Some(Origin {
+            file: String::new(),
+            method: method.to_ascii_uppercase(),
+            path: path.to_string(),
+            operation: op
+                .get("operationId")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_string),
+        }),
         ..Default::default()
     };
     // Operation parameters replace the path item's of the same name and place.
@@ -881,5 +891,180 @@ components:
         );
         assert!(r.skipped.iter().any(|s| s.reason.contains("no server")));
         assert_eq!(template_path("/a/{b}/c/{d}"), "/a/{{b}}/c/{{d}}");
+    }
+
+    /// The demo spec: two operations, one with a summary and a header.
+    fn demo_spec() -> serde_json::Value {
+        serde_json::json!({
+            "openapi": "3.0.0",
+            "info": {"title": "Demo"},
+            "servers": [{"url": "https://api.example.test"}],
+            "paths": {
+                "/users/{id}": {"get": {
+                    "operationId": "getUser",
+                    "summary": "Read one user",
+                    "parameters": [
+                        {"name": "id", "in": "path", "required": true,
+                         "schema": {"type": "string"}, "example": "7"},
+                        {"name": "X-Flag", "in": "header",
+                         "schema": {"type": "string"}, "example": "on"}
+                    ]
+                }},
+                "/users": {"post": {
+                    "operationId": "createUser",
+                    "requestBody": {"content": {"application/json": {
+                        "schema": {"type": "object"}
+                    }}}
+                }}
+            }
+        })
+    }
+
+    /// Every imported request names the operation that built it; `write`
+    /// adds the spec file to the origin.
+    #[test]
+    fn import_sets_origin() {
+        let d = tempfile::tempdir().unwrap();
+        sendito_store::init::init(d.path()).unwrap();
+        let coll = sendito_store::collection::Collection::new(d.path(), vec![]);
+        let spec_path = d.path().join("demo.yaml");
+        std::fs::write(&spec_path, "openapi: 3.0.0").unwrap();
+        let r = import(&demo_spec()).unwrap();
+        assert_eq!(r.root.requests.len(), 2);
+        let Request::Http(get) = &r.root.requests[0].1 else {
+            panic!("not an HTTP request")
+        };
+        let o = get.origin.as_ref().unwrap();
+        assert_eq!(o.file, "");
+        assert_eq!(o.method, "GET");
+        assert_eq!(o.path, "/users/{id}");
+        assert_eq!(o.operation.as_deref(), Some("getUser"));
+        let rep = crate::write(&r, &coll, None, "", Some(&spec_path)).unwrap();
+        assert_eq!(rep.requests, 2);
+        let Request::Http(stored) = coll.load("Demo/getUser.toml").unwrap() else {
+            panic!("not an HTTP request")
+        };
+        let o = stored.origin.as_ref().unwrap();
+        assert_eq!(o.file, "demo.yaml");
+        assert_eq!(o.path, "/users/{id}");
+    }
+
+    /// A second import of a changed spec updates the operation it still has,
+    /// creates the new one, and reports the one it lost.
+    #[test]
+    fn reimport_updates_creates_and_reports() {
+        let d = tempfile::tempdir().unwrap();
+        sendito_store::init::init(d.path()).unwrap();
+        let coll = sendito_store::collection::Collection::new(d.path(), vec![]);
+        let spec_path = d.path().join("demo.yaml");
+        std::fs::write(&spec_path, "openapi: 3.0.0").unwrap();
+        let rep1 = crate::write(
+            &import(&demo_spec()).unwrap(),
+            &coll,
+            None,
+            "",
+            Some(&spec_path),
+        )
+        .unwrap();
+        assert_eq!(rep1.folder, "Demo");
+        // The spec moves the operation to a new path and loses the other one;
+        // a delete operation is new.
+        let v2 = serde_json::json!({
+            "openapi": "3.0.0",
+            "info": {"title": "Demo"},
+            "servers": [{"url": "https://api.example.test"}],
+            "paths": {
+                "/customers/{id}": {"get": {
+                    "operationId": "getUser",
+                    "summary": "Read one user",
+                    "parameters": [
+                        {"name": "id", "in": "path", "required": true,
+                         "schema": {"type": "string"}, "example": "7"}
+                    ]
+                }, "delete": {"operationId": "deleteUser"}}
+            }
+        });
+        let rep2 = crate::write(&import(&v2).unwrap(), &coll, None, "", Some(&spec_path)).unwrap();
+        assert_eq!(rep2.updated, ["getUser"]);
+        assert_eq!(
+            rep2.needs_action,
+            ["\"createUser\" is not in the spec any more"]
+        );
+        assert_eq!((rep2.requests, rep2.folder), (1, "Demo (2)".to_string()));
+        // The generated fields follow the spec, the removed one stays.
+        let Request::Http(h) = coll.load("Demo/getUser.toml").unwrap() else {
+            panic!("not an HTTP request")
+        };
+        assert!(h.url.contains("/customers/{{id}}"), "{}", h.url);
+        assert!(!h.headers.iter().any(|p| p.name == "X-Flag"));
+        assert_eq!(h.origin.as_ref().unwrap().path, "/customers/{id}");
+        let lost = std::fs::read_to_string(d.path().join("Demo/createUser.toml")).unwrap();
+        assert!(lost.contains("[origin]"));
+    }
+
+    /// An update copies the generated fields only: an edited description
+    /// stays.
+    #[test]
+    fn reimport_keeps_edited_description() {
+        let d = tempfile::tempdir().unwrap();
+        sendito_store::init::init(d.path()).unwrap();
+        let coll = sendito_store::collection::Collection::new(d.path(), vec![]);
+        let spec_path = d.path().join("demo.yaml");
+        std::fs::write(&spec_path, "openapi: 3.0.0").unwrap();
+        crate::write(
+            &import(&demo_spec()).unwrap(),
+            &coll,
+            None,
+            "",
+            Some(&spec_path),
+        )
+        .unwrap();
+        let file = d.path().join("Demo/getUser.toml");
+        let text = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("Read one user", "Edited by hand");
+        std::fs::write(&file, text).unwrap();
+        crate::write(
+            &import(&demo_spec()).unwrap(),
+            &coll,
+            None,
+            "",
+            Some(&spec_path),
+        )
+        .unwrap();
+        let again = std::fs::read_to_string(&file).unwrap();
+        assert!(again.contains("Edited by hand"), "{again}");
+        assert!(!again.contains("Read one user"));
+        // Nothing was generated anew, so no second folder appeared.
+        assert!(!d.path().join("Demo (2)").exists());
+    }
+
+    /// An operation without an `operationId` matches by method and path.
+    #[test]
+    fn reimport_matches_without_operation_id() {
+        let d = tempfile::tempdir().unwrap();
+        sendito_store::init::init(d.path()).unwrap();
+        let coll = sendito_store::collection::Collection::new(d.path(), vec![]);
+        let spec_path = d.path().join("demo.yaml");
+        std::fs::write(&spec_path, "openapi: 3.0.0").unwrap();
+        let mut v1 = demo_spec();
+        v1["paths"]["/orders"] = serde_json::json!({"post": {
+            "summary": "Create an order",
+            "requestBody": {"content": {"application/json": {
+                "schema": {"type": "object"}
+            }}}
+        }});
+        crate::write(&import(&v1).unwrap(), &coll, None, "", Some(&spec_path)).unwrap();
+        // The same operation changes its body sample and keeps no id.
+        let mut v2 = v1.clone();
+        v2["paths"]["/orders"]["post"]["requestBody"]["content"]["application/json"]["schema"]["properties"] =
+            serde_json::json!({"total": {"type": "integer"}});
+        let rep = crate::write(&import(&v2).unwrap(), &coll, None, "", Some(&spec_path)).unwrap();
+        assert_eq!(rep.updated.len(), 1, "{:?}", rep.updated);
+        let Request::Http(h) = coll.load("Demo/Create an order.toml").unwrap() else {
+            panic!("not an HTTP request")
+        };
+        assert!(h.origin.as_ref().unwrap().operation.is_none());
+        assert!(h.url.contains("/orders"));
     }
 }

@@ -897,7 +897,12 @@ collection):
   (the document's security goes to the root `folder.toml`; an operation's own
   security to the request), and the descriptions of the document, its tags and
   its operations. OAuth 2 and OpenID Connect security, cookie
-  parameters and external `$ref`s are reported.
+  parameters and external `$ref`s are reported. Each request keeps an
+  `[origin]` table (spec file, method, path, `operationId`); importing the
+  same file again updates the requests it still has — the generated URL,
+  params, headers and body follow the spec, the rest of the file keeps the
+  user's edits — and lists the requests the spec dropped under
+  "Needs action".
 * **`.http` / `.rest` file** (JetBrains HTTP client, VS Code REST Client) —
   `###` blocks, `@name = value` variables, `# @name`, `# @timeout`,
   `# @no-redirect`, multi-line queries, headers, JSON / form / raw / `< file`
