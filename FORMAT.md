@@ -352,11 +352,14 @@ HTTP method and the path as the spec writes it (`{id}`, not `{{id}}`).
 `operation` is the spec's `operationId`, and is absent when the operation has
 none. The origin is metadata: it never reaches the wire.
 
-Importing the same file again matches each stored request by `operation` when
-both have one, else by `method` and `path`. The import refreshes the fields
-it generates — URL, params, headers, body — and keeps every field the user
-changed outside them, such as the description. A stored request the spec no
-longer has stays on disk; the import report lists it under "Needs action".
+Importing the same file again matches each stored request of that file by
+`operation` when both have one, else by `method` and `path`; a request of
+another spec file is not touched. The import refreshes the fields it
+generates — the path of the URL, params, headers, body — and keeps every
+field the user changed outside them, such as the description. A URL that no
+longer has `{{baseUrl}}` is the user's and stays as written. A stored request
+the spec no longer has stays on disk; the import report lists it under "Needs
+action".
 
 ### Script sources
 
@@ -1256,7 +1259,7 @@ mouse = true
 confirm_quit = true
 confirm_destination = true  # the first send to a destination that is not in
                          # the trust list ([trust]) asks first
-reopen_tabs = true      # restore the open tabs of the last session at start
+reopen_tabs = true       # restore the open tabs of the last session at start
 watch_interval_s = 5     # :watch re-sends the active request this often
 bell_after_s = 10        # the bell rings when a request runs this long; 0 = off
 stream_messages_kept = 10000  # messages a gRPC/WebSocket stream keeps; oldest go first

@@ -1146,6 +1146,49 @@ components:
         assert!(h.url.contains("/orders"));
     }
 
+    /// A request of another spec file with the same method and path stays
+    /// apart: the re-import adds its own request, it does not rewrite that
+    /// one. A URL the user moved off the base variable stays as written.
+    #[test]
+    fn reimport_stays_in_its_spec_file() {
+        let d = tempfile::tempdir().unwrap();
+        sendito_store::init::init(d.path()).unwrap();
+        let coll = sendito_store::collection::Collection::new(d.path(), vec![]);
+        let spec_path = d.path().join("demo.yaml");
+        std::fs::write(&spec_path, "openapi: 3.0.0").unwrap();
+        let mut v = demo_spec();
+        v["paths"]["/users/{id}"]["get"]
+            .as_object_mut()
+            .unwrap()
+            .remove("operationId");
+        crate::write(&import(&v).unwrap(), &coll, None, "", Some(&spec_path)).unwrap();
+        // The same operation, imported from a second spec file.
+        let other_path = d.path().join("other.yaml");
+        std::fs::write(&other_path, "openapi: 3.0.0").unwrap();
+        let rep = crate::write(&import(&v).unwrap(), &coll, None, "", Some(&other_path)).unwrap();
+        assert!(rep.updated.is_empty(), "{:?}", rep.updated);
+        assert!(d.path().join("Demo (2)/Read one user.toml").is_file());
+        // The user moved the URL off the base variable: the spec keeps it.
+        let file = d.path().join("Demo/Read one user.toml");
+        let text = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("{{baseUrl}}", "{{mybase}}");
+        std::fs::write(&file, text).unwrap();
+        // The spec adds a header: the request is updated, the URL stays.
+        v["paths"]["/users/{id}"]["get"]["parameters"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"name": "X-New", "in": "header",
+                                     "schema": {"type": "string"}}));
+        let rep = crate::write(&import(&v).unwrap(), &coll, None, "", Some(&spec_path)).unwrap();
+        assert_eq!(rep.updated.len(), 1, "{:?}", rep.updated);
+        let Request::Http(h) = coll.load("Demo/Read one user.toml").unwrap() else {
+            panic!("not an HTTP request")
+        };
+        assert_eq!(h.url, "{{mybase}}/users/{{id}}");
+        assert!(h.headers.iter().any(|h| h.name == "X-New"));
+    }
+
     const APIFOX: &str = include_str!("../../../tests/fixtures/apifox/api.json");
 
     fn apifox_json() -> Value {

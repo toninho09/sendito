@@ -715,7 +715,8 @@ struct MatchState {
 }
 
 impl MatchState {
-    /// The first unmatched request whose origin names the same operation.
+    /// The first unmatched request of the same spec file whose origin names
+    /// the same operation. A request of another spec file is not touched.
     fn take_match(&mut self, o: &sendito_core::model::Origin) -> Option<usize> {
         let key = origin_key(o);
         for (i, e) in self.existing.iter().enumerate() {
@@ -723,6 +724,7 @@ impl MatchState {
                 continue;
             }
             if let Some(eo) = &e.request.origin
+                && eo.file == self.file
                 && origin_key(eo) == key
             {
                 self.used[i] = true;
@@ -735,7 +737,8 @@ impl MatchState {
 
 /// Copies the fields the spec generates over an existing request: the path of
 /// the URL (after the base variable), the params, the headers and the body.
-/// Name, folder, description, auth, scripts, examples and options stay.
+/// Name, folder, description, auth, scripts, examples and options stay. A URL
+/// that no longer starts with the base variable is the user's: it stays too.
 fn apply_generated(
     existing: &sendito_core::model::HttpRequest,
     generated: &sendito_core::model::HttpRequest,
@@ -747,8 +750,6 @@ fn apply_generated(
         && let Some(i) = existing.url.find(BASE)
     {
         up.url = format!("{}{}", &existing.url[..i + BASE.len()], path);
-    } else {
-        up.url = generated.url.clone();
     }
     up.params = generated.params.clone();
     up.headers = generated.headers.clone();
