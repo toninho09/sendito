@@ -52,6 +52,15 @@ impl QueryBar {
             due: None,
         }
     }
+
+    /// Keeps why the jq text does not apply, and underlines the piece of
+    /// `text` that the check rejects. `None` clears the two.
+    pub fn set_error(&mut self, text: &str, error: Option<String>) {
+        self.input.error_span = error
+            .as_ref()
+            .and_then(|_| sendito_core::jq::error_span(text));
+        self.error = error;
+    }
 }
 
 /// One message of a stream: a gRPC response message or a WebSocket data
@@ -598,12 +607,7 @@ impl Response {
             }
             if let Some(q) = self.query.as_mut().filter(|q| q.mode == QueryMode::Jq) {
                 let text = q.input.text();
-                q.input.error_span = if err.is_some() {
-                    sendito_core::jq::error_span(&text)
-                } else {
-                    None
-                };
-                q.error = err;
+                q.set_error(&text, err);
             }
         }
         if let Some(q) = self
@@ -642,12 +646,7 @@ impl Response {
         };
         if let Some(q) = &mut self.query {
             // The underline marks the piece the check rejects.
-            q.input.error_span = if error.is_some() {
-                sendito_core::jq::error_span(&text)
-            } else {
-                None
-            };
-            q.error = error;
+            q.set_error(&text, error);
         }
     }
 
