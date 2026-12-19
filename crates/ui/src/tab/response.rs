@@ -730,13 +730,9 @@ pub fn url_path(url: &str) -> String {
     }
 }
 
-/// Formats milliseconds: one decimal below 10 ms.
+/// Formats a duration: `5.4 ms`, `900 ms`, `1.2 s`, `1m 30.0 s`.
 pub fn fmt_ms(ms: f64) -> String {
-    if ms < 10.0 {
-        format!("{ms:.1} ms")
-    } else {
-        format!("{} ms", ms.round() as u64)
-    }
+    crate::units::duration_text(std::time::Duration::from_secs_f64(ms / 1000.0))
 }
 
 impl Default for Response {

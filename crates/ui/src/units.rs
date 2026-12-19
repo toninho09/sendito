@@ -4,20 +4,50 @@
 use std::time::Duration;
 use time::OffsetDateTime;
 
-/// An elapsed time with millisecond precision: `12.345 s`, `1m 05.123 s`,
-/// `1h 02m 05.123 s`.
-pub fn elapsed_text(d: Duration) -> String {
-    let total_ms = d.as_millis();
-    let ms = total_ms % 1000;
+/// The minute and hour prefix of a duration: `"1h 02m "`, `"1m "` or
+/// `""`. The rest is the seconds and the milliseconds inside the minute.
+fn clock_parts(total_ms: u128) -> (String, u128, u128) {
     let secs = (total_ms / 1000) % 60;
     let mins = (total_ms / 60_000) % 60;
     let hours = total_ms / 3_600_000;
-    if hours > 0 {
-        format!("{hours}h {mins:02}m {secs:02}.{ms:03} s")
+    let prefix = if hours > 0 {
+        format!("{hours}h {mins:02}m ")
     } else if mins > 0 {
-        format!("{mins}m {secs:02}.{ms:03} s")
+        format!("{mins}m ")
     } else {
+        String::new()
+    };
+    (prefix, secs, total_ms % 1000)
+}
+
+/// An elapsed time with millisecond precision: `12.345 s`, `1m 05.123 s`,
+/// `1h 02m 05.123 s`.
+pub fn elapsed_text(d: Duration) -> String {
+    let (prefix, secs, ms) = clock_parts(d.as_millis());
+    if prefix.is_empty() {
         format!("{secs}.{ms:03} s")
+    } else {
+        format!("{prefix}{secs:02}.{ms:03} s")
+    }
+}
+
+/// A response duration as people read it: `5.4 ms`, `900 ms`, `1.2 s`,
+/// `1m 30.0 s`, `1h 02m 05.1 s`.
+pub fn duration_text(d: Duration) -> String {
+    let ms = d.as_secs_f64() * 1000.0;
+    if ms < 1000.0 {
+        return if ms < 10.0 {
+            format!("{ms:.1} ms")
+        } else {
+            format!("{} ms", ms.round() as u64)
+        };
+    }
+    let (prefix, secs, sub) = clock_parts(d.as_millis());
+    let tenths = sub / 100;
+    if prefix.is_empty() {
+        format!("{secs}.{tenths} s")
+    } else {
+        format!("{prefix}{secs:02}.{tenths} s")
     }
 }
 
@@ -131,6 +161,21 @@ mod tests {
         );
         assert_eq!(relative_time("2026-11-20T12:00:00Z", now), None);
         assert_eq!(relative_time("not a time", now), None);
+    }
+
+    #[test]
+    fn duration_text_compacts_long_times() {
+        assert_eq!(duration_text(Duration::from_millis(5)), "5.0 ms");
+        assert_eq!(duration_text(Duration::from_millis(12)), "12 ms");
+        assert_eq!(duration_text(Duration::from_millis(900)), "900 ms");
+        assert_eq!(duration_text(Duration::from_millis(1200)), "1.2 s");
+        assert_eq!(duration_text(Duration::from_millis(59_950)), "59.9 s");
+        assert_eq!(duration_text(Duration::from_millis(60_000)), "1m 00.0 s");
+        assert_eq!(duration_text(Duration::from_millis(90_000)), "1m 30.0 s");
+        assert_eq!(
+            duration_text(Duration::from_millis(3_725_100)),
+            "1h 02m 05.1 s"
+        );
     }
 
     #[test]

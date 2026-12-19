@@ -198,6 +198,8 @@ The wire rules are exact and spelled out in
   `jq_bypass`): F1 lists them and `[keymap]` changes them.
 * **Timing**: DNS, TCP connect, TLS handshake, TTFB and download, with the
   remote address, the protocol and the final URL, drawn as a waterfall.
+  Durations read as people read them: `5.0 ms`, `1.2 s`, `1m 30.0 s`,
+  `1h 02m 05.1 s`. The live counter on the Send button keeps three decimals.
 * **jq filter**: the jq bar or `:jq [expr]` filters the JSON body with a jq
   expression (the `jaq` library): paths, pipes, `select`, `map`, slicing,
   arithmetic, regex. The filter is display-only — assertions, extracts and

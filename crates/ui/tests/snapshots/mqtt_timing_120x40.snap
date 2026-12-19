@@ -2,7 +2,7 @@
 source: crates/ui/tests/snapshots.rs
 expression: screen
 ---
-╭─ Messages  Connection  Timing  Log  Diff ──────── 3 messages · deadline  5000 ms 91 B ─╮
+╭─ Messages  Connection  Timing  Log  Diff ────────── 3 messages · deadline  5.0 s 91 B ─╮
 │ Connected after Some(12ms)                                                             │
 │ Messages received 3                                                                    │
 │ Bytes received 91                                                                      │

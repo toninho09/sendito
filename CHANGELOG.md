@@ -4,6 +4,9 @@
 
 ### Quality-of-life
 
+* Durations read as people read them: a 90 second response shows `1m 30.0 s` instead of `90000 ms` on the
+  request tab, the Timing tab and the footer. Below one second the text stays (`5.0 ms`, `900 ms`). The
+  live counter on the Send button keeps its three decimals, and the CLI output is unchanged.
 * The first send to a destination that is not in the trust list (`[trust]` of the global config) opens a
   "Confirm destination" dialog with the resolved host, port and TLS (or the MCP server command);
   `Cancel` is preselected, `Send` saves the destination and sends. Watch repeats and run tabs share the
