@@ -756,6 +756,9 @@ pub fn url_path(url: &str) -> String {
 
 /// Formats a duration: `5.4 ms`, `900 ms`, `1.2 s`, `1m 30.0 s`.
 pub fn fmt_ms(ms: f64) -> String {
+    // A value that is not a time (negative, NaN) reads as zero: the UI does
+    // not stop on it.
+    let ms = if ms.is_finite() { ms.max(0.0) } else { 0.0 };
     crate::units::duration_text(std::time::Duration::from_secs_f64(ms / 1000.0))
 }
 

@@ -35,16 +35,16 @@ pub fn elapsed_text(d: Duration) -> String {
 /// `1m 30.0 s`, `1h 02m 05.1 s`.
 pub fn duration_text(d: Duration) -> String {
     let ms = d.as_secs_f64() * 1000.0;
-    if ms < 1000.0 {
-        return if ms < 10.0 {
-            format!("{ms:.1} ms")
-        } else {
-            format!("{} ms", ms.round() as u64)
-        };
+    if ms < 10.0 {
+        return format!("{ms:.1} ms");
     }
-    let (prefix, secs, sub) = clock_parts(d.as_millis());
+    // From 10 ms on, the text shows whole milliseconds: 999.6 ms is 1.0 s.
+    let total_ms = ms.round() as u128;
+    let (prefix, secs, sub) = clock_parts(total_ms);
     let tenths = sub / 100;
-    if prefix.is_empty() {
+    if total_ms < 1000 {
+        format!("{total_ms} ms")
+    } else if prefix.is_empty() {
         format!("{secs}.{tenths} s")
     } else {
         format!("{prefix}{secs:02}.{tenths} s")
@@ -168,6 +168,8 @@ mod tests {
         assert_eq!(duration_text(Duration::from_millis(5)), "5.0 ms");
         assert_eq!(duration_text(Duration::from_millis(12)), "12 ms");
         assert_eq!(duration_text(Duration::from_millis(900)), "900 ms");
+        // A rounded millisecond carries into the seconds.
+        assert_eq!(duration_text(Duration::from_secs_f64(0.9996)), "1.0 s");
         assert_eq!(duration_text(Duration::from_millis(1200)), "1.2 s");
         assert_eq!(duration_text(Duration::from_millis(59_950)), "59.9 s");
         assert_eq!(duration_text(Duration::from_millis(60_000)), "1m 00.0 s");
