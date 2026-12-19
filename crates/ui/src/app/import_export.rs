@@ -591,15 +591,7 @@ impl App {
 
     /// The text of the response tab on screen, in its view (pretty or raw).
     pub(super) fn shown_response_text(&self) -> Option<String> {
-        let t = self.tab()?;
-        let r = t.response.as_ref()?;
-        let v = match t.resp_tab {
-            0 => &r.body,
-            1 => &r.headers,
-            2 => &r.timing,
-            4 => &r.diff.viewer,
-            _ => &r.messages,
-        };
+        let v = self.shown_viewer()?;
         Some(match v.mode {
             ViewMode::Pretty if v.doc.pretty.is_some() => v
                 .doc
@@ -611,18 +603,20 @@ impl App {
         })
     }
 
-    /// The selected text of the shown response, if any.
+    /// The selected text of the shown response tab, if any.
     pub(super) fn shown_selection_text(&self) -> Option<String> {
+        self.shown_viewer()?.selection_text()
+    }
+
+    /// The number of characters the selection of the shown response tab
+    /// holds; `None` without a selection.
+    pub(crate) fn shown_selection_chars(&self) -> Option<usize> {
+        self.shown_viewer()?.selection_chars()
+    }
+
+    fn shown_viewer(&self) -> Option<&Viewer> {
         let t = self.tab()?;
-        let r = t.response.as_ref()?;
-        let v = match t.resp_tab {
-            0 => &r.body,
-            1 => &r.headers,
-            2 => &r.timing,
-            4 => &r.diff.viewer,
-            _ => &r.messages,
-        };
-        v.selection_text()
+        Some(t.response.as_ref()?.viewer(t.resp_tab))
     }
 
     pub(super) fn copy_body(&mut self) {

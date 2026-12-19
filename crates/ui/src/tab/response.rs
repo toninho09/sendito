@@ -707,6 +707,18 @@ impl Response {
         self.body = v;
     }
 
+    /// The viewer of the response tab `tab`: body, headers, timing, messages
+    /// or the diff.
+    pub fn viewer(&self, tab: usize) -> &Viewer {
+        match tab {
+            0 => &self.body,
+            1 => &self.headers,
+            2 => &self.timing,
+            4 => &self.diff.viewer,
+            _ => &self.messages,
+        }
+    }
+
     pub fn viewer_mut(&mut self, tab: usize) -> &mut Viewer {
         match tab {
             0 => &mut self.body,
