@@ -24,7 +24,7 @@ requests as plain TOML files that you can version in git.
 | Folder settings (inherited headers, auth, variables, scripts) | yes | `run`, exports | [Folder settings](#folder-settings) |
 | Saved example responses | yes | — | [Saved examples](#saved-examples) |
 | Descriptions (Markdown, per request and folder) | yes | — | [Descriptions](#descriptions) |
-| Import (Postman / Insomnia / Bruno / OpenAPI / `.http` / HAR / curl) | yes | `sendito import` | [Import and export](#import-and-export) |
+| Import (Postman / Insomnia / Bruno / Thunder Client / OpenAPI / `.http` / HAR / curl) | yes | `sendito import` | [Import and export](#import-and-export) |
 | Export (curl / `.http` / code / HAR) | yes | `sendito curl`, `sendito http`, `sendito code`, `sendito har` | [Import and export](#import-and-export) |
 | History | yes | `run` records it | [Storage](#storage) |
 | Response diff (previous, example, history) | yes | — | [HTTP](#http) |
@@ -576,7 +576,8 @@ description, like the documentation of a Postman request or folder
   the root `folder.toml` documents the collection. It is never sent and not
   inherited.
 * **Imports**: the descriptions of Postman (collection, folders, requests),
-  Insomnia (workspace, folders, requests), Bruno (`docs` blocks) and OpenAPI
+  Insomnia (workspace, folders, requests), Bruno (`docs` blocks), Thunder
+  Client (`docs` fields) and OpenAPI
   (`info.description`, tag descriptions, operation summary and description).
 
 ---
@@ -887,6 +888,11 @@ collection):
 * **Bruno directory** — folders, supported HTTP requests, `docs` blocks,
   environments; secret
   variables are reported.
+* **Thunder Client** — the `.vscode/thunder-tests/thunderCollection.json` file
+  (or an exported document), its `thunderEnvironment.json` and the folders,
+  supported HTTP requests, descriptions and auth (basic, bearer, API key) of
+  both shapes. Scriptless tests and pre-request scripts are **reported**, not
+  converted.
 * **OpenAPI 3.0 / 3.1 and Swagger 2.0** (JSON, or YAML with `.yaml`/`.yml`) —
   one request per operation, one folder per first tag, `{{baseUrl}}` from the
   first server (each server also becomes an environment when there are

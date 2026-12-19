@@ -8,6 +8,7 @@ pub mod http_file;
 pub mod insomnia;
 pub mod openapi;
 pub mod postman;
+pub mod thunder_client;
 
 use sendito_core::Request;
 use sendito_store::collection::{
@@ -73,6 +74,7 @@ pub enum ImportFormat {
     Swagger,
     HttpFile,
     Har,
+    ThunderClient,
 }
 
 impl ImportFormat {
@@ -85,6 +87,7 @@ impl ImportFormat {
             Self::Swagger => "Swagger",
             Self::HttpFile => ".http file",
             Self::Har => "HAR",
+            Self::ThunderClient => "Thunder Client",
         }
     }
 }
@@ -109,6 +112,9 @@ pub fn import_json(text: &str) -> Result<(ImportFormat, ImportResult), String> {
     if har::is_har(&value) {
         return har::import(text).map(|r| (ImportFormat::Har, r));
     }
+    if thunder_client::is_thunder_client(&value) {
+        return thunder_client::import_value(&value).map(|r| (ImportFormat::ThunderClient, r));
+    }
     if value.get("__export_format").is_some() {
         insomnia::import(text).map(|result| (ImportFormat::Insomnia, result))
     } else {
@@ -118,13 +124,26 @@ pub fn import_json(text: &str) -> Result<(ImportFormat, ImportResult), String> {
     }
 }
 
-/// Detect a Bruno directory, a `.http` file, an OpenAPI / Swagger document
-/// (JSON or YAML) or a Postman/Insomnia JSON file.
+/// Detect a Thunder Client directory, a Bruno directory, a `.http` file, an
+/// OpenAPI / Swagger document (JSON or YAML) or a Postman/Insomnia JSON file.
 pub fn import_path(path: &std::path::Path) -> Result<(ImportFormat, ImportResult), String> {
     if path.is_dir() {
+        let collection = path.join("thunderCollection.json");
+        if collection.is_file() {
+            let text = std::fs::read_to_string(&collection)
+                .map_err(|e| format!("{}: {e}", collection.display()))?;
+            let mut result = thunder_client::import(&text)?;
+            thunder_client::environments(&path.join("thunderEnvironment.json"), &mut result);
+            return Ok((ImportFormat::ThunderClient, result));
+        }
         return bruno::import(path).map(|result| (ImportFormat::Bruno, result));
     }
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if path.file_name().and_then(|n| n.to_str()) == Some("thunderCollection.json") {
+        let mut result = thunder_client::import(&text)?;
+        thunder_client::environments(&path.with_file_name("thunderEnvironment.json"), &mut result);
+        return Ok((ImportFormat::ThunderClient, result));
+    }
     let ext = path
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())

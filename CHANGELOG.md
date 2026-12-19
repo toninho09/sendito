@@ -4,6 +4,12 @@
 
 ### Quality-of-life
 
+* Thunder Client collections import: a `thunder-tests/` directory, a
+  `thunderCollection.json` file or an exported document becomes requests,
+  folders, descriptions and basic/bearer/API-key auth; the sibling
+  `thunderEnvironment.json` becomes selectable environments with the default
+  one first. Scriptless tests and pre-request scripts are listed under
+  "not imported" with the reason.
 * A request with an `[origin]` table validates every response against its
   OpenAPI operation: the body is checked against the schema of the status
   code and media type the spec describes, and the result is a `schema`

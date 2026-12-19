@@ -1,0 +1,4 @@
+[
+  {"name": "stage", "vals": [{"key": "base", "value": "https://stage.example.com"}]},
+  {"name": "dev", "default": true, "vals": [{"key": "base", "value": "http://localhost:3000"}]}
+]
