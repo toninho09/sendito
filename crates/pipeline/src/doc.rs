@@ -424,11 +424,16 @@ pub fn json_pointer(jq_path: &str) -> Option<String> {
         }
         if let Some(bracket) = rest.strip_prefix('[') {
             // A quoted key `["k"]` or an array index `[0]`. The source text
-            // of a key escapes its quotes, so `"]` ends the key.
+            // of a key has the escapes of JSON: the quote that no backslash
+            // escapes ends the key, and the key decodes.
+            // A quoted key `["k"]` or an array index `[0]`. The source
+            // text of the key has the escapes of JSON: the quote that no
+            // backslash escapes ends the key, and the key decodes.
             if let Some(inner) = bracket.strip_prefix('"') {
-                let close = inner.find("\"]")?;
-                push_pointer_key(&mut out, &inner[..close]);
-                rest = &inner[close + 2..];
+                let close = closing_quote(inner)?;
+                let key = serde_json::from_str::<String>(&bracket[..close + 2]).ok()?;
+                push_pointer_key(&mut out, &key);
+                rest = inner[close + 1..].strip_prefix(']')?;
             } else {
                 let close = bracket.find(']')?;
                 let token = &bracket[..close];
@@ -451,6 +456,23 @@ pub fn json_pointer(jq_path: &str) -> Option<String> {
         }
     }
     Some(out)
+}
+
+/// The offset of the quote that ends a JSON string whose text starts at
+/// the start of `s` (without its opening quote): a backslash escapes the
+/// next character.
+fn closing_quote(s: &str) -> Option<usize> {
+    let mut esc = false;
+    s.char_indices().find_map(|(i, c)| {
+        if esc {
+            esc = false;
+        } else if c == '\\' {
+            esc = true;
+        } else if c == '"' {
+            return Some(i);
+        }
+        None
+    })
 }
 
 /// Appends one pointer segment: `/` plus the key with `~` and `/` escaped.
@@ -763,6 +785,10 @@ mod tests {
         assert_eq!(json_pointer(".data[0].id"), Some("/data/0/id".into()));
         assert_eq!(json_pointer(r#".["a/b"]"#), Some("/a~1b".into()));
         assert_eq!(json_pointer(r#".["a~b"]"#), Some("/a~0b".into()));
+        // A key with a quote, a backslash or the two keeps its characters.
+        assert_eq!(json_pointer(r#".["a\"b"]"#), Some("/a\"b".into()));
+        assert_eq!(json_pointer(r#".["a\\b"]"#), Some("/a\\b".into()));
+        assert_eq!(json_pointer(r#".["x\"]y"]"#), Some("/x\"]y".into()));
         assert_eq!(json_pointer(r#".[""]"#), Some("/".into()));
         assert_eq!(
             json_pointer(r#".items[1]["a b"].x"#),
