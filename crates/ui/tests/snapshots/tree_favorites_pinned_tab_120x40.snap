@@ -2,7 +2,7 @@
 source: crates/ui/tests/snapshots.rs
 expression: screen
 ---
- sendito   ◆ GET get order ×    GET health ×    +                                                  ● local ▾   F1  help
+ sendito   ◆ GET get order ×    GET health ×    +                    ● local ▾   F1  help   Ctrl+P  menu   Ctrl+Q  quit
 ╭ Requests  History ─────────╮╭ HTTP ──────────────────────────────────────────────────────────────────────────────────╮
 │ ★ Favorites                ││  GET    ▾   {{base_url}}/orders/{{order_id}}  → undefined: order_id        ▶ Send  ^⏎  │
 │  GET   health              │╰────────────────────────────────────────────────────────────────────────────────────────╯

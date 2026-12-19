@@ -283,18 +283,56 @@ impl Harness {
     }
 
     pub fn scroll(&mut self, x: u16, y: u16, down: bool) {
-        let kind = if down {
-            MouseEventKind::ScrollDown
-        } else {
-            MouseEventKind::ScrollUp
-        };
+        self.mouse_event(
+            if down {
+                MouseEventKind::ScrollDown
+            } else {
+                MouseEventKind::ScrollUp
+            },
+            x,
+            y,
+            KeyModifiers::NONE,
+        );
+        self.pump();
+    }
+
+    /// A click of the horizontal wheel: `left` scrolls left, else right.
+    pub fn scroll_sideways(&mut self, x: u16, y: u16, left: bool) {
+        self.mouse_event(
+            if left {
+                MouseEventKind::ScrollLeft
+            } else {
+                MouseEventKind::ScrollRight
+            },
+            x,
+            y,
+            KeyModifiers::NONE,
+        );
+        self.pump();
+    }
+
+    /// The wheel with Shift held, which scrolls sideways.
+    pub fn scroll_shift(&mut self, x: u16, y: u16, up: bool) {
+        self.mouse_event(
+            if up {
+                MouseEventKind::ScrollUp
+            } else {
+                MouseEventKind::ScrollDown
+            },
+            x,
+            y,
+            KeyModifiers::SHIFT,
+        );
+        self.pump();
+    }
+
+    fn mouse_event(&mut self, kind: MouseEventKind, x: u16, y: u16, modifiers: KeyModifiers) {
         self.app.on_event(Event::Mouse(MouseEvent {
             kind,
             column: x,
             row: y,
-            modifiers: KeyModifiers::NONE,
+            modifiers,
         }));
-        self.pump();
     }
 
     /// Processes pending async messages.

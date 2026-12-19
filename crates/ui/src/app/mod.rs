@@ -40,6 +40,7 @@ mod dialogs;
 mod env;
 mod examples;
 mod external;
+mod external_changes;
 mod folders;
 mod help;
 mod hints;
@@ -59,9 +60,12 @@ mod send;
 mod settings;
 mod sse;
 mod text;
+mod theme_editor;
 mod tree_ops;
+mod visited;
 
 pub use folders::folder_label;
+pub(crate) use history::history_window_start;
 pub use settings::*;
 pub use text::*;
 
@@ -113,6 +117,14 @@ pub enum Hit {
     NewTab,
     EnvSelector,
     HelpButton,
+    /// The `Ctrl+P menu` key cap of the top bar.
+    MenuButton,
+    /// The `Ctrl+Q quit` key cap of the top bar.
+    QuitButton,
+    /// The thumb of a scrollbar of the main view.
+    ScrollThumb(ScrollId),
+    /// The track of that scrollbar, outside the thumb.
+    ScrollTrack(ScrollId),
     SidebarMode(SidebarMode),
     SidebarArea,
     TreeRow(usize),
@@ -205,6 +217,8 @@ pub enum RespAction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OverlayHit {
+    ThemeName,
+    ThemeColor(usize),
     Item(usize),
     Button(usize),
     Input,
@@ -248,7 +262,23 @@ pub enum OverlayHit {
     KeyButton(usize),
     /// Dead space inside a dialog frame; clicking it does nothing.
     Dialog,
+    /// A row of the "Close tabs?" dialog, by its index.
+    DirtyRow(usize),
+    /// The `save` or `discard` choice of a row of the "Close tabs?" dialog.
+    DirtyChoice {
+        row: usize,
+        choice: TabChoice,
+    },
     Outside,
+}
+
+/// A quit in progress: the rows of the "Close tabs?" dialog, and how many
+/// are handled. A row whose tab has no file waits for the "Save request"
+/// prompt; when that prompt is accepted the quit continues from `done`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Closing {
+    pub rows: Vec<(u64, TabChoice)>,
+    pub done: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -264,6 +294,63 @@ pub enum Drag {
         field: Option<usize>,
         bar: bool,
     },
+    /// A scrollbar thumb: `grab` is the row of the thumb under the pointer.
+    Scroll {
+        id: ScrollId,
+        grab: u16,
+    },
+}
+
+/// A scrollbar of the main view that the mouse drags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollId {
+    Tree,
+    Response,
+}
+
+/// Where a frame drew a scrollbar: the bordered area, the position of the
+/// view in the content, the length of the content and the rows of the view.
+#[derive(Debug, Clone, Copy)]
+pub struct ScrollBar {
+    pub outer: Rect,
+    pub id: ScrollId,
+    pub pos: usize,
+    pub len: usize,
+    pub view: usize,
+}
+
+/// The thumb of the scrollbar of `outer`: its row on the track and its
+/// height. None when the content fits the view.
+pub fn thumb(outer: Rect, pos: usize, len: usize, view: usize) -> Option<(usize, usize)> {
+    if outer.height < 4 || len <= view || view == 0 {
+        return None;
+    }
+    let track = (outer.height - 2) as usize;
+    let size = (track * view / len).clamp(1, track);
+    let max_pos = len - view;
+    let off = (pos.min(max_pos) * (track - size) + max_pos / 2)
+        .checked_div(max_pos)
+        .unwrap_or(0);
+    Some((off, size))
+}
+
+/// The position in the content that puts the thumb at `off` on the track.
+/// At the end of the track the position is `usize::MAX`: the caller cuts it
+/// to the last row of its content.
+pub fn scroll_pos(outer: Rect, off: usize, len: usize, view: usize) -> usize {
+    let Some((_, size)) = thumb(outer, 0, len, view) else {
+        return 0;
+    };
+    let track = (outer.height - 2) as usize;
+    let run = track - size;
+    let max_pos = len.saturating_sub(view);
+    if run == 0 {
+        return usize::MAX;
+    }
+    if off >= run {
+        return usize::MAX;
+    }
+    (off * max_pos + run / 2) / run
 }
 
 pub enum AppMsg {
@@ -468,6 +555,7 @@ pub struct App {
     pub history: Option<Vec<HistoryEntry>>,
     pub history_sel: usize,
     pub history_scroll: usize,
+    pub history_filter: TextEditor,
     /// Whether the next draw should scroll `history_sel` into view; the wheel
     /// disarms it to allow free browsing (same idea as `TreeState::follow`).
     pub history_follow: bool,
@@ -483,6 +571,9 @@ pub struct App {
     /// The settings of every folder that has a `folder.toml`, by folder path.
     pub folders: BTreeMap<String, FolderSettings>,
     pub clipboard: Clipboard,
+    /// A request ran for `[ui] bell_after_s`: the event loop rings the
+    /// terminal bell and clears the flag.
+    pub bell: bool,
     pub pending: Vec<Chord>,
     pub overlay: Option<Overlay>,
     /// The menu of the right button; not an overlay: it does not dim or block.
@@ -500,7 +591,15 @@ pub struct App {
     pub rt: tokio::runtime::Handle,
     pub tx: mpsc::UnboundedSender<AppMsg>,
     pub rx: mpsc::UnboundedReceiver<AppMsg>,
+    /// The tabs the user visited, newest last, and where in that list the
+    /// active tab is (for `Alt+Left` and `Alt+Right`).
+    pub visited: Vec<u64>,
+    pub visited_at: usize,
+    /// A quit that waits for a "Save request" prompt.
+    pub closing: Option<Closing>,
     pub hits: Vec<(Rect, Hit)>,
+    /// The scrollbars of the last frame, for the mouse.
+    pub scroll_bars: Vec<ScrollBar>,
     pub areas: Areas,
     pub drag: Option<Drag>,
     pub drop_target: Option<String>,
@@ -541,6 +640,9 @@ pub struct App {
     pub mcp_pool: sendito_pipeline::mcp::Pool,
     /// The stamp of the Lua catalog files and when `tick` last read it.
     lua_stamp: (u64, Instant),
+    /// The stamps of the files another program may write (request files,
+    /// config, themes) and when `tick` last read them.
+    pub stamps: (sendito_store::watch::Stamps, Instant),
     /// Credentials typed as plain text show as typed although Hide plain
     /// secrets is on (`Ctrl+W *`).
     pub reveal_secrets: bool,
@@ -621,6 +723,14 @@ impl App {
             sendito_store::lua_lib::stamp(&project.envs.lua_dirs),
             Instant::now(),
         );
+        let stamps = {
+            let mut config = vec![sendito_store::config::project_path(&project.root)];
+            config.extend(project.global_config.iter().cloned());
+            (
+                sendito_store::watch::now(&project.coll, &config, &project.theme_dirs),
+                Instant::now(),
+            )
+        };
         let (tx, rx) = mpsc::unbounded_channel();
         let icons = crate::icons::Icons::by_name(&project.config.ui.icons);
         let mut app = App {
@@ -640,6 +750,7 @@ impl App {
             history: None,
             history_sel: 0,
             history_scroll: 0,
+            history_filter: TextEditor::single("").with_placeholder("filter history"),
             history_follow: true,
             tabs: Vec::new(),
             active: 0,
@@ -652,6 +763,7 @@ impl App {
             names,
             folders: BTreeMap::new(),
             clipboard: Clipboard::default(),
+            bell: false,
             pending: Vec::new(),
             overlay: None,
             menu: None,
@@ -662,7 +774,11 @@ impl App {
             rt,
             tx,
             rx,
+            visited: Vec::new(),
+            visited_at: 0,
+            closing: None,
             hits: Vec::new(),
+            scroll_bars: Vec::new(),
             areas: Areas::default(),
             drag: None,
             drop_target: None,
@@ -691,6 +807,7 @@ impl App {
             answers: None,
             prompt_values: session.prompt_values.clone(),
             lua_stamp,
+            stamps,
             mcp_pool: Default::default(),
             reveal_secrets: false,
             parked_records: None,
@@ -727,7 +844,7 @@ impl App {
                 tab.pinned = t.pinned;
             }
         }
-        self.active = s.active_tab.min(self.tabs.len().saturating_sub(1));
+        self.set_active(s.active_tab.min(self.tabs.len().saturating_sub(1)));
         if !self.tabs.is_empty() {
             self.focus = self.top_bar_focus();
         }
@@ -871,7 +988,7 @@ impl App {
             self.status = None;
         }
         let ran = self.run_due_queries() || expired;
-        if self.reload_lua_catalog() {
+        if self.reload_lua_catalog() || self.reload_external_changes() {
             return true;
         }
         self.mcp_pool
@@ -879,12 +996,21 @@ impl App {
         // Skip missed intervals while a request is running. Each watched tab
         // can continue in the background; dialogs pause automatic sends.
         let now = Instant::now();
+        let bell_after = self.project.config.ui.bell_after_s;
         for tab in &mut self.tabs {
-            if tab.running.is_some()
-                && let Some(w) = &mut tab.watch
-                && now >= w.next
-            {
-                w.next = now + w.interval;
+            if let Some(r) = &mut tab.running {
+                if !r.bell_rang
+                    && bell_after > 0
+                    && r.started.elapsed() >= Duration::from_secs(bell_after)
+                {
+                    r.bell_rang = true;
+                    self.bell = true;
+                }
+                if let Some(w) = &mut tab.watch
+                    && now >= w.next
+                {
+                    w.next = now + w.interval;
+                }
             }
         }
         // The keymap editor ends a recording after a pause.

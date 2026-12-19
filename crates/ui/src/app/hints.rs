@@ -110,6 +110,19 @@ impl App {
                     ("Esc".into(), "cancel".into()),
                 ]),
                 // The dialog's own keys, then Enter on the focused button.
+                Overlay::ThemeEditor(_) => v.extend([
+                    (k(self, Action::DialogConfirm), "save".into()),
+                    ("↑↓".into(), "color".into()),
+                    ("Tab".into(), "name / color".into()),
+                    ("Esc".into(), "close".into()),
+                ]),
+                Overlay::DirtyTabs(_) => v.extend([
+                    ("↑↓".into(), "row".into()),
+                    ("s".into(), "save".into()),
+                    ("d".into(), "discard".into()),
+                    ("Enter".into(), "close tabs".into()),
+                    ("Esc".into(), "stay".into()),
+                ]),
                 Overlay::Confirm(c) => {
                     let b = |i: usize| c.buttons.get(i).cloned().unwrap_or_default().to_lowercase();
                     if c.buttons.len() == 3 {
@@ -264,15 +277,21 @@ impl App {
                     ("Tab".into(), "complete path".into()),
                     ("Esc".into(), "cancel".into()),
                 ]),
-                Overlay::Report(r) => v.extend([
-                    (
-                        "y".into(),
-                        if r.copied { "copy again" } else { "copy" }.into(),
-                    ),
-                    ("↑↓".into(), "scroll".into()),
-                    ("Esc".into(), "close".into()),
-                    (":report".into(), "shows this report again".into()),
-                ]),
+                Overlay::Report(r) => {
+                    v.extend([
+                        (
+                            "y".into(),
+                            if r.copied { "copy again" } else { "copy" }.into(),
+                        ),
+                        ("↑↓".into(), "scroll".into()),
+                        ("Esc".into(), "close".into()),
+                    ]);
+                    if !r.value_preview {
+                        v.push((":report".into(), "shows this report again".into()));
+                    } else if r.viewer.doc.is_json() {
+                        v.push(("f".into(), "switch view".into()));
+                    }
+                }
                 Overlay::Help(_) => v.extend([
                     ("type".into(), "search".into()),
                     ("↑↓ PgUp PgDn".into(), "scroll".into()),
@@ -364,6 +383,7 @@ impl App {
                 v.extend([
                     ("Enter".into(), "open".into()),
                     (self.send_hint(), "resend entry".into()),
+                    ("/".into(), "filter history".into()),
                     ("s".into(), "save to tree".into()),
                     (k(self, Action::History), "back to tree".into()),
                     (k(self, Action::FocusNext), "next pane".into()),
@@ -509,12 +529,18 @@ impl App {
                             .iter()
                             .position(|(_, l)| l == "send" || l == "send message")
                             .map_or(v.len(), |i| i + 1);
-                        v.insert(at, ("Esc".into(), "leave editor".into()));
-                        if !self.vim {
-                            v.push((k(self, Action::SelectAll), "select all".into()));
-                        }
-                        if f != Field::Description {
-                            v.push((k(self, Action::FormatBody), "format JSON".into()));
+                        if self.focused_text().is_some_and(|e| e.search.is_some()) {
+                            v.insert(at, ("Esc".into(), "close find".into()));
+                            v.push(("Enter".into(), "next match".into()));
+                        } else {
+                            v.insert(at, ("Esc".into(), "leave editor".into()));
+                            if !self.vim {
+                                v.push((k(self, Action::SelectAll), "select all".into()));
+                            }
+                            if f != Field::Description {
+                                v.push((k(self, Action::FormatBody), "format JSON".into()));
+                            }
+                            v.push(("Ctrl+F".into(), "find".into()));
                         }
                     }
                     (Focus::Bar(0), _)

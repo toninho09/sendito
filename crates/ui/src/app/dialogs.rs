@@ -10,6 +10,11 @@ impl App {
                 1 if !missing.is_empty() => self.define_variables(&missing),
                 _ => {}
             },
+            ConfirmAction::Revert(id) => {
+                if sel == 0 {
+                    self.revert_tab(id);
+                }
+            }
             ConfirmAction::SendMissingSecrets => {
                 if sel == 0 {
                     self.secrets_ok = true;
@@ -36,6 +41,7 @@ impl App {
                         self.tree.forget_favorites(&rel);
                         self.session_dirty = true;
                         self.rescan();
+                        self.refresh_stamps();
                         self.set_status(format!("deleted {}", name_of(&rel)), StatusKind::Ok);
                     }
                     Err(e) => self.set_status(e.to_string(), StatusKind::Error),
@@ -52,7 +58,7 @@ impl App {
                 let Some(i) = self.tabs.iter().position(|t| t.id == id) else {
                     return;
                 };
-                self.active = i;
+                self.set_active(i);
                 match sel {
                     0 => {
                         let had_path = self.tabs[i].path.is_some();
@@ -75,7 +81,7 @@ impl App {
                 let Some(i) = self.tabs.iter().position(|t| t.id == id) else {
                     return;
                 };
-                self.active = i;
+                self.set_active(i);
                 if sel != 0 {
                     let what = if self.tabs[i]
                         .running
@@ -263,7 +269,12 @@ impl App {
             }
             PickAction::RequestKind => {}
             PickAction::SendValue => self.answer(item.to_string()),
+            PickAction::ThemeSave => self.save_theme_copy(index),
             PickAction::Theme { settings } => {
+                if let Some(base) = item.strip_prefix(crate::overlay::theme_editor::COPY_THEME) {
+                    self.open_theme_editor(Some(base));
+                    return;
+                }
                 self.theme_command(item);
                 if settings {
                     self.open_settings(SettingId::Theme);
@@ -283,13 +294,12 @@ impl App {
                         ConfirmAction::DeleteCookie(index + 1),
                     )
                 };
-                self.overlay = Some(Overlay::Confirm(Confirm {
-                    title: title.into(),
+                self.overlay = Some(Overlay::Confirm(Confirm::new(
+                    title,
                     message,
-                    buttons: vec!["Delete".into(), "Cancel".into()],
-                    sel: 1,
+                    vec!["Delete".into(), "Cancel".into()],
                     action,
-                }));
+                )));
             }
             PickAction::Auth { login } => {
                 let verb = if login { "login" } else { "logout" };
@@ -405,6 +415,7 @@ impl App {
                     .create_request(&folder, value.trim(), &req)
                     .map_err(|e| e.to_string())?;
                 self.rescan();
+                self.refresh_stamps();
                 self.tree.select_rel(&rel);
                 self.open_request(&rel);
                 self.set_status(
@@ -425,6 +436,7 @@ impl App {
                     .map_err(|e| e.to_string())?;
                 self.tree.expanded.insert(rel.clone());
                 self.rescan();
+                self.refresh_stamps();
                 self.tree.select_rel(&rel);
                 self.set_status(format!("created folder {rel}"), StatusKind::Ok);
             }
@@ -440,9 +452,10 @@ impl App {
                 }
                 self.repath_tabs(&rel, &new_rel, was_folder);
                 self.rescan();
+                self.refresh_stamps();
                 self.tree.select_rel(&new_rel);
             }
-            PromptAction::SaveAs { tab } => {
+            PromptAction::SaveAs { tab, closing } => {
                 let folders = self.tree.all_folders();
                 let folder = folders.get(choice).cloned().unwrap_or_default();
                 let model = self
@@ -462,9 +475,14 @@ impl App {
                     t.set_saved(Some(model));
                 }
                 self.rescan();
+                self.refresh_stamps();
                 self.tree.select_rel(&rel);
                 self.set_status(format!("saved {rel}"), StatusKind::Ok);
                 self.session_dirty = true;
+                // A quit waited for this prompt: it goes on with the next tab.
+                if closing {
+                    self.step_closing();
+                }
             }
             PromptAction::SaveHistory(e) => {
                 let folders = self.tree.all_folders();
@@ -482,6 +500,7 @@ impl App {
                         e => e.to_string(),
                     })?;
                 self.rescan();
+                self.refresh_stamps();
                 self.tree.select_rel(&rel);
                 self.set_status(format!("saved history entry as {rel}"), StatusKind::Ok);
             }

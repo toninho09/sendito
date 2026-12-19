@@ -18,7 +18,7 @@ expression: screen
 │          │  PATCH                             │                                        │
 │          │  DELETE                            │                                        │
 │          │  HEAD                              │                                        │
-╰─ Orders ›│  OPTIONS                           │ ───────────────────────────────────────╯
+╰─ untitled│  OPTIONS                           │ ───────────────────────────────────────╯
 ╭─ Body  He│  TRACE                             │ ───────────────────────────────────────╮
 │          │  CONNECT                           │                                        │
 │          │  Custom…                           │                                        │

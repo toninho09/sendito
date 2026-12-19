@@ -19,6 +19,7 @@ pub enum SettingId {
     HistoryMax,
     HistoryBody,
     WatchInterval,
+    BellAfter,
     StreamKept,
     Hints,
     HidePlainSecrets,
@@ -60,6 +61,7 @@ impl SettingId {
             HistoryMax => ("history", "max_entries"),
             HistoryBody => ("history", "max_body_kb"),
             WatchInterval => ("ui", "watch_interval_s"),
+            BellAfter => ("ui", "bell_after_s"),
             StreamKept => ("ui", "stream_messages_kept"),
             Hints => ("ui", "hints"),
             HidePlainSecrets => ("ui", "hide_plain_secrets"),
@@ -90,6 +92,7 @@ impl SettingId {
             HistoryMax
                 | HistoryBody
                 | WatchInterval
+                | BellAfter
                 | StreamKept
                 | HttpTimeout
                 | GrpcDeadline
@@ -136,7 +139,7 @@ impl SettingId {
     pub fn min(self) -> Option<u64> {
         use SettingId::*;
         match self {
-            GrpcDeadline | WsTimeout | MqttTimeout | HistoryBody | McpIdle => Some(0),
+            GrpcDeadline | WsTimeout | MqttTimeout | HistoryBody | McpIdle | BellAfter => Some(0),
             HistoryMax | WatchInterval | StreamKept | HttpTimeout | SseTimeout | McpTimeout
             | MaxBody => Some(1),
             _ => None,
@@ -244,6 +247,7 @@ pub const SETTINGS: &[(SettingId, &str)] = &[
     (SettingId::HistoryMax, "History entries kept"),
     (SettingId::HistoryBody, "History response body"),
     (SettingId::WatchInterval, "Watch interval"),
+    (SettingId::BellAfter, "Bell after"),
     (SettingId::StreamKept, "Stream messages kept"),
     (SettingId::HttpTimeout, "HTTP request timeout"),
     (SettingId::GrpcDeadline, "gRPC deadline"),

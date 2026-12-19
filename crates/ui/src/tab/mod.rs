@@ -41,6 +41,8 @@ pub struct Running {
     pub started: std::time::Instant,
     /// The call/session accepts more input (client/bidi streaming, open WS).
     pub streaming_input: bool,
+    /// The bell rang for this request (`[ui] bell_after_s`): it rings once.
+    pub bell_rang: bool,
 }
 
 /// Watch (repeat) state of a tab: the request is sent again on this interval
@@ -84,6 +86,9 @@ pub struct Tab {
     pub id: u64,
     pub path: Option<String>,
     pub name: String,
+    /// The file of this tab changed on disk since it was loaded, or is gone:
+    /// said once, until the tab is saved or loaded again.
+    pub external: bool,
     /// The request as last saved; `None` for a tab that was never saved.
     saved: Option<Request>,
     /// `saved` differs from `model`: kept up to date by `refresh_model` and
@@ -149,6 +154,7 @@ impl Tab {
         Self {
             id,
             path,
+            external: false,
             name,
             saved,
             is_dirty,
@@ -230,6 +236,9 @@ impl Tab {
     pub fn set_saved(&mut self, saved: Option<Request>) {
         self.saved = saved;
         self.is_dirty = self.saved.as_ref() != Some(&self.model);
+        if self.saved.is_some() {
+            self.external = false;
+        }
     }
 
     pub fn dirty(&self) -> bool {

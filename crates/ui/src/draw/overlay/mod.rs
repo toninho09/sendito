@@ -9,7 +9,6 @@ use unicode_width::UnicodeWidthStr;
 use crate::app::*;
 use crate::overlay::*;
 use crate::theme::Theme;
-use crate::viewer::ViewMode;
 
 use super::dialog;
 use super::dialog::{buttons, inset, popup, shell, shell_at};
@@ -23,6 +22,7 @@ mod palette;
 mod records;
 mod report;
 mod settings;
+mod theme_editor;
 use dialogs::*;
 use editors::*;
 use keymap::*;
@@ -73,6 +73,8 @@ pub(super) fn draw_overlay(
         Overlay::Help(h) => draw_help(app, buf, frame, &is_def, h, &mut cursor),
         Overlay::Settings(v) => draw_settings(app, buf, frame, v, &mut cursor),
         Overlay::Confirm(c) => draw_confirm(app, buf, frame, c),
+        Overlay::DirtyTabs(d) => draw_dirty_tabs(app, buf, frame, d),
+        Overlay::ThemeEditor(e) => theme_editor::draw_theme_editor(app, buf, frame, e, &mut cursor),
         Overlay::Prompt(p) => draw_prompt(app, buf, frame, &is_def, p, &mut cursor),
         Overlay::Picker(p) => draw_picker(app, buf, frame, &is_def, p, &mut cursor),
         Overlay::Env(e) => draw_env(app, buf, frame, &is_def, e, &mut cursor),

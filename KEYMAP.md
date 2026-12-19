@@ -33,6 +33,8 @@ sidebar elsewhere (`Ctrl+W b` toggles it everywhere).
 | `close_tab` | `Ctrl+W c` | `Ctrl+W c` | Close the current tab |
 | `next_tab` | `Ctrl+W n`, `Ctrl+PageDown` | `Ctrl+W n`, `Ctrl+PageDown` | Next open request tab |
 | `prev_tab` | `Ctrl+W p`, `Ctrl+PageUp` | `Ctrl+W p`, `Ctrl+PageUp` | Previous open request tab |
+| `tab_back` | `Alt+Left` | `Alt+Left` | Go back to the tab you were on before |
+| `tab_forward` | `Alt+Right` | `Alt+Right` | Go forward to the tab you came back from |
 | `toggle_pin` | `Ctrl+W P` | `Ctrl+W P` | Pin or unpin the current tab (pinned tabs stay first) |
 | `toggle_favorite` | `Ctrl+W F` | `Ctrl+W F` | Add or remove the request from the favorites |
 | `focus_left` | `Ctrl+W h`, `Ctrl+W Left` | `Ctrl+W h`, `Ctrl+W Left` | Focus the pane to the left |
@@ -51,6 +53,7 @@ sidebar elsewhere (`Ctrl+W b` toggles it everywhere).
 | `subtab_6` | `Alt+6` | `Alt+6` | Jump to tab 6 of the focused pane |
 | `palette` | `Ctrl+P` | `Ctrl+P` | Open the command palette |
 | `help` | `F1`, `Ctrl+W ?` | `F1`, `Ctrl+W ?` | Open the help: guide, tutorials, keys and functions |
+| `pane_menu` | `Ctrl+W Space` | `Ctrl+W Space` | Open the commands of the focused pane in a menu (the menu of the right button) |
 | `settings` | `Ctrl+W ,` | `Ctrl+W ,` | Open settings |
 | `select_env` | `F4`, `Ctrl+W v` | `F4`, `Ctrl+W v` | Choose the active environment |
 | `manage_envs` | `Ctrl+W V` | `Ctrl+W V` | Edit environments and their variables |
@@ -133,6 +136,7 @@ sidebar elsewhere (`Ctrl+W b` toggles it everywhere).
 | `filter` | `j` | `J` | Filter the response body with a jq expression |
 | `filter_here` | `f` | `f` | Filter the body to the JSON value at the cursor |
 | `copy_path` | `Y` | `Y` | Copy the jq path of the JSON value at the cursor |
+| `inspect_value` | `v` | `v` | Inspect the response value at the cursor |
 | `prev_message` | `[` | `[` | Show the previous message of a stream |
 | `next_message` | `]` | `]` | Show the next message of a stream (the last one follows new ones) |
 | `search_next` | `n`, `F3` | `n`, `F3` | Next search match |
@@ -178,7 +182,8 @@ These are handled by the widgets themselves and cannot be remapped.
 | Text editing | Ctrl+Left / Ctrl+Right | Move by word |
 | Text editing | Backspace / Delete | Delete before / after the cursor |
 | Text editing | Tab (body editor) | Insert two spaces (Esc first to leave the editor) |
-| Text editing | Esc | Leave the editor (focus goes to the tab bar) |
+| Text editing | Esc | Leave the editor (focus goes to the tab bar); in the find bar, close it |
+| Text editing | Ctrl+F | Find and replace in a multi-line editor (the body, a script): the query with its match count; Enter next, Shift+Enter previous, Alt+C match case, Ctrl+R show the replace field, Alt+R / Alt+A replace this / all matches |
 | Text editing | Terminal paste (e.g. Ctrl+Shift+V / Cmd+V) | Paste from the system clipboard |
 | Tab bars | Left / Right | Switch tab when a tab bar is focused |
 | Tab bars | Enter / Down | Go into the tab's content |
@@ -186,6 +191,7 @@ These are handled by the widgets themselves and cannot be remapped.
 | Dialogs | Enter / Esc | Input dialogs: Enter confirms from any field (dialog_confirm too); Tab moves between fields; on a choice row Left/Right change the value and Space opens its list. Question dialogs: Enter presses the focused button; the letter in a button (y, s, d) presses it directly |
 | History (sidebar) | Enter | Open a copy of the entry in a new tab |
 | History (sidebar) | Ctrl+Enter / F5 | Resend the entry (opens a copy and sends it) |
+| History (sidebar) | / | Filter history by method, status, name, target or environment |
 | History (sidebar) | s | Save the entry to the tree |
 | History (sidebar) | F7 | Back to the tree |
 | Tables | Space (on a ‹choice› cell: multipart Kind, env Type) | Change the value |
@@ -202,13 +208,15 @@ These are handled by the widgets themselves and cannot be remapped.
 | Vim mode | d c y + a motion (dw, cw, d$, yw, dG …) | Delete / change / yank over the motion |
 | Vim mode | v  V | Visual / visual line; then d, y, c |
 | Vim mode | : | Command palette in command mode |
-| Vim mode | / | Search (response) or filter (tree) |
+| Vim mode | / | Search in the response or in a multi-line editor, or filter the tree |
 | Mouse | Click | Focus panes, select rows, switch and close tabs, press buttons |
 | Mouse | Double-click | Open a request from the tree |
 | Mouse | Right click | Open the commands of the pane or the dialog under the pointer in a menu |
 | Mouse | Drag a tree item onto a folder | Move it |
+| Mouse | Drag a scrollbar thumb | Scroll the sidebar tree or the response; a click on the track pages |
 | Mouse | Drag a pane border | Resize the sidebar or the request/response split |
 | Mouse | Wheel | Scroll the pane under the pointer |
+| Mouse | Shift+Wheel, horizontal wheel | Scroll the response sideways (while it does not wrap) |
 
 ## Symbols
 
@@ -285,6 +293,7 @@ Typed in the command palette (`Ctrl+P`, or `:` in vim normal mode).
 | `:history` | Show history |
 | `:clearhistory` | Delete all history entries |
 | `:format` | Pretty-print the JSON body |
+| `:revert` | Load the file of the active tab again, dropping its edits |
 | `:edit` | Edit the focused text in $VISUAL or $EDITOR |
 | `:pager` | Show the response text in $PAGER |
 | `:jq [expr]` | Filter the response body with a jq expression |
@@ -294,7 +303,7 @@ Typed in the command palette (`Ctrl+P`, or `:` in vim normal mode).
 | `:settings` | Open settings |
 | `:oauth` | Edit the HTTP OAuth identities (the file Settings saves to) |
 | `:keymap` | Edit your key bindings (the file Settings saves to) |
-| `:theme [name]` | Switch theme (names listed as you type; without a name, a list with a live preview); :theme reload reads your theme files again |
+| `:theme [name]` | Switch theme; :theme new [base] edits a copy and :theme reload reads the theme files again |
 | `:help [section]` | Open the help, or the section whose name or text has the text |
 | `:report` | Show the last report (import, curl export) again |
 | `:savebody [path]` | Save the response body to a file |

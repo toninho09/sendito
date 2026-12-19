@@ -106,7 +106,7 @@ impl App {
         let id = self.alloc_id();
         let view = RunView::new(folder, data.map(str::to_string), rels, rows);
         self.tabs.push(Tab::new_run(id, name, view));
-        self.active = self.tabs.len() - 1;
+        self.set_active(self.tabs.len() - 1);
         self.focus = Focus::ReqTabs;
         self.start_run(id);
     }
@@ -172,6 +172,7 @@ impl App {
             control: None,
             started: Instant::now(),
             streaming_input: false,
+            bell_rang: false,
         });
         self.session_dirty = true;
     }

@@ -484,6 +484,13 @@ impl App {
                     .unwrap_or(0);
                 self.history_follow = true;
                 self.history = Some(h);
+                self.reset_history_selection();
+                let rows = self.history_palette_rows();
+                if let Some(Overlay::Palette(p)) = &mut self.overlay {
+                    p.items
+                        .retain(|(item, _, _)| !matches!(item, PaletteItem::History { .. }));
+                    p.items.extend(rows);
+                }
             }
         }
     }
@@ -573,8 +580,14 @@ impl App {
             if t.watch.is_some()
                 && o.response.is_ok()
                 && let Some(old) = &t.response
+                && !old.summary.status.is_empty()
             {
+                let diff = old
+                    .jq
+                    .is_none()
+                    .then(|| crate::viewer::WatchDiff::between(&old.body.doc, &resp.body.doc));
                 resp.keep_view_of(old);
+                resp.body.watch_diff = diff;
             }
             t.response = Some(resp);
         }

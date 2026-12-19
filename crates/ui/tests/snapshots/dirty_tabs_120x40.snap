@@ -1,0 +1,13 @@
+---
+source: crates/ui/tests/snapshots.rs
+expression: screen
+---
+╭─ Close tabs? ────────────────────────────────────────────────╮
+│                                                              │
+│  2 tabs have unsaved changes. Choose what happens to each.   │
+│                                                              │
+│   health                                   save     discard  │
+│ ▌ untitled (no file: asks for a name)      save     discard  │
+│  ↑↓ row · ←→, s save · d discard                             │
+│   Close tabs (Enter)    Cancel (Esc)                         │
+╰──────────────────────────────────────────────────────────────╯

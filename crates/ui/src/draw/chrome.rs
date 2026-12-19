@@ -35,7 +35,24 @@ pub(super) fn draw_tabbar(app: &mut App, buf: &mut Buffer, area: Rect, theme: &T
     let env_label = format!(" {} {env_name} ▾ ", icons.env);
     let help_label = format!(" {} ", crate::keymap::HELP_LABEL);
     let help_w = " F1 ".width() as u16 + help_label.width() as u16;
-    let right_w = env_label.width() as u16 + 1 + help_w;
+    let mut right_w = env_label.width() as u16 + 1 + help_w;
+    // The menu and quit keys follow the help key when the bar has room for
+    // them and for one tab. When the room is short, "quit" drops out first.
+    let menu_label = format!(" {} ", crate::keymap::MENU_LABEL);
+    let menu_w = " Ctrl+P ".width() as u16 + menu_label.width() as u16 + 1;
+    let quit_label = " quit ";
+    let quit_w = " Ctrl+Q ".width() as u16 + quit_label.width() as u16 + 1;
+    let spare = area
+        .width
+        .saturating_sub(brand.width() as u16 + 4 + 24 + right_w);
+    let mut buttons: Vec<(&str, &str, u16, Hit)> = Vec::new();
+    if spare >= menu_w {
+        buttons.push(("Ctrl+P", &menu_label, menu_w, Hit::MenuButton));
+        if spare >= menu_w + quit_w {
+            buttons.push(("Ctrl+Q", quit_label, quit_w, Hit::QuitButton));
+        }
+    }
+    right_w += buttons.iter().map(|b| b.2).sum::<u16>();
     let tabs_end = maxx.saturating_sub(right_w + 1);
     // Tab labels; the active tab stays visible.
     let labels: Vec<String> = app
@@ -203,6 +220,21 @@ pub(super) fn draw_tabbar(app: &mut App, buf: &mut Buffer, area: Rect, theme: &T
     );
     app.hits
         .push((Rect::new(hx, area.y, help_w, 1), Hit::HelpButton));
+    let mut x = hx + help_w;
+    for (key, label, w, hit) in buttons {
+        x += 1;
+        let x2 = keycap(buf, x, area.y, key, maxx, theme);
+        put(
+            buf,
+            x2,
+            area.y,
+            label,
+            maxx.saturating_sub(x2),
+            theme.bar().patch(theme.dim()),
+        );
+        app.hits.push((Rect::new(x, area.y, w - 1, 1), hit));
+        x += w - 1;
+    }
 }
 
 /// The hints the footer shows for the `[ui] hints` level, before they are

@@ -161,15 +161,14 @@ impl App {
                     buttons.push("Define".into());
                 }
                 buttons.push("Cancel".into());
-                self.confirm_send(Confirm {
-                    title: "Undefined variables".into(),
+                self.confirm_send(Confirm::new(
+                    "Undefined variables",
                     message,
-                    sel: buttons.len() - 1,
                     buttons,
-                    action: ConfirmAction::SendAnyway {
+                    ConfirmAction::SendAnyway {
                         missing: un.to_vec(),
                     },
-                });
+                ));
                 return;
             }
         }
@@ -268,6 +267,7 @@ impl App {
             control: None,
             started: Instant::now(),
             streaming_input: false,
+            bell_rang: false,
         });
         // The watched request was just sent: the next repeat is a full interval
         // away, also after a manual send.
@@ -328,13 +328,12 @@ impl App {
                 ),
             )
         };
-        self.confirm_send(Confirm {
-            title: title.into(),
+        self.confirm_send(Confirm::new(
+            title,
             message,
-            buttons: vec!["Send anyway".into(), "Cancel".into()],
-            sel: 1,
-            action: ConfirmAction::SendMissingSecrets,
-        });
+            vec!["Send anyway".into(), "Cancel".into()],
+            ConfirmAction::SendMissingSecrets,
+        ));
     }
 
     /// Opens a dialog that stops a send until the user answers, and writes

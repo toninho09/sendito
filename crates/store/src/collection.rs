@@ -547,7 +547,7 @@ impl Collection {
 /// on the path to `dir` (or above one). Each folder on the path is checked,
 /// so two sibling folders that link to each other stop too. Following such
 /// a link repeats the tree without end.
-fn links_to_ancestor(link: &Path, dir: &Path) -> bool {
+pub(crate) fn links_to_ancestor(link: &Path, dir: &Path) -> bool {
     let Ok(target) = fs::canonicalize(link) else {
         return false;
     };

@@ -156,6 +156,7 @@ impl App {
             .map_err(|e| e.to_string())?;
         self.overlay = None;
         self.rescan();
+        self.refresh_stamps();
         self.tree.select_rel(&rep.folder);
         self.refresh_names();
         let here = self.project.name.clone();
@@ -258,6 +259,7 @@ impl App {
         self.overlay = Some(Overlay::Report(Report {
             title: title.into(),
             viewer: Viewer::new(Doc::text(text)),
+            value_preview: false,
             copy_text: text.to_string(),
             copied: false,
             close_status: None,
@@ -338,6 +340,7 @@ impl App {
             viewer: Viewer::new(Doc::text(&format!(
                 "{text}\n\n── notes (not part of the {what}) ──\n{warning}{notes}\n"
             ))),
+            value_preview: false,
             copy_text: text,
             copied: true,
             close_status: Some(format!("the {what} was sent to the terminal clipboard")),
@@ -554,6 +557,46 @@ impl App {
         if !moved {
             self.set_status("no other message", StatusKind::Info);
         }
+    }
+
+    pub(super) fn inspect_value(&mut self) {
+        let Some((title, value, json)) = self.tab_mut().and_then(|t| {
+            let tab = t.resp_tab;
+            if tab > 1 {
+                return None;
+            }
+            let viewer = t.response.as_mut()?.viewer_mut(tab);
+            let (title, value) = viewer.value_at(viewer.cursor, tab == 1)?;
+            Some((
+                title,
+                value,
+                viewer.mode == ViewMode::Pretty && viewer.doc.is_json(),
+            ))
+        }) else {
+            self.set_status("no response value at the cursor", StatusKind::Info);
+            return;
+        };
+        let doc = if json {
+            let raw = serde_json::from_str::<serde_json::Value>(&value)
+                .and_then(|v| serde_json::to_vec(&v))
+                .unwrap_or_else(|_| value.as_bytes().to_vec());
+            Doc::from_bytes(raw, Some("application/json"))
+        } else {
+            Doc::text(&value)
+        };
+        let copy_text = if json {
+            String::from_utf8_lossy(doc.bytes()).into_owned()
+        } else {
+            value
+        };
+        self.overlay = Some(Overlay::Report(Report {
+            title,
+            viewer: Viewer::new(doc),
+            value_preview: true,
+            copy_text,
+            copied: false,
+            close_status: None,
+        }));
     }
 
     pub(super) fn copy_path(&mut self) {

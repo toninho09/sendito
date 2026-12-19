@@ -5,7 +5,7 @@ expression: screen
 ╭─ Environments ───────────────────────────────────────────────────────────────────────────────────────────────╮
 │  Collection variables  local (active)  staging                                                               │
 │                                                                                                              │
-│ Theme        ‹ (base theme) › (1 of 34)   ███████                                           [ui] theme: auto │
+│ Theme        ‹ (base theme) › (1 of 35)   ███████                                           [ui] theme: auto │
 │ .env file    .env (default)                                                                 no file          │
 │                                                                                                              │
 │ Type says where a value lives (Space changes it). A secret or keychain value is typed here but stored        │

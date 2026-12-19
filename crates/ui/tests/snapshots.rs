@@ -259,6 +259,32 @@ fn request_tabs_http() {
     });
 }
 
+/// The find bar of a multi-line editor, with the replace field shown.
+#[test]
+fn request_find_bar() {
+    each_small(|h| {
+        open(h, "health");
+        h.key("alt+5");
+        h.key("enter");
+        h.key("right right right");
+        h.key("down");
+        h.type_text("print(1) print(2)");
+        h.key("ctrl+f");
+        h.type_text("print");
+        h.key("ctrl+r");
+        h.type_text("log");
+        snap_in(Area::Request, "req_find_bar", h);
+    });
+}
+
+#[test]
+fn theme_editor() {
+    each_small(|h| {
+        h.app.run_command("theme new dusk");
+        snap_in(Area::Dialog, "theme_editor", h);
+    });
+}
+
 #[test]
 fn request_docs_preview() {
     each_small(|h| {
@@ -613,6 +639,15 @@ fn overlays() {
         snap_in(Area::Dialog, "confirm_unresolved", h);
         h.key("esc ctrl+w h n");
         snap_in(Area::Dialog, "prompt_new_request", h);
+        h.key("esc");
+        // Two unsaved tabs: one with a file, one without.
+        open(h, "health");
+        h.app.focus = Focus::Bar(1);
+        h.type_text("x");
+        h.key("ctrl+n");
+        h.type_text("/x");
+        h.key("ctrl+q down");
+        snap_in(Area::Dialog, "dirty_tabs", h);
         h.key("esc");
         h.app.focus = Focus::Bar(0);
         h.key("enter");

@@ -2,7 +2,7 @@
 source: crates/ui/tests/snapshots.rs
 expression: screen
 ---
- sendito   GET list users ×    +                                                                   ● local ▾   F1  help
+ sendito   GET list users ×    +                                     ● local ▾   F1  help   Ctrl+P  menu   Ctrl+Q  quit
 ╭ Requests  History ─────────╮╭ HTTP ──────────────────────────────────────────────────────────────────────────────────╮
 │▸ Orders/                   ││  GET    ▾  ▍{{base_url}}/users                                             ▶ Send  ^⏎  │
 │▾ Users/                    │╰────────────────────────────────────────────────────────────────────────────────────────╯
@@ -21,24 +21,24 @@ expression: screen
 │                            ││                                                                                        │
 │                            ││                                                                                        │
 │                            ││                                                                                        │
-│                            ││                                                                                        │
-│                            │╰─ Users › list users ───────────────────────────────────────────────────────────────────╯
-│                            │╭─ Body  Headers  Timing  Results 2/2 ✓ ─────────────────────────── 200 OK  14 ms 219 B ─╮
-│                            ││  1 ▾ {                                                                                 ┃
-│                            ││  2 ▾   "items": [                                                                      ┃
-│                            ││  3 ▾     {                                                                             ┃
-│      ╭─ ^W ─────────────────────────────────────────────────────────────────────────────────────────────────────────╮┃
-│      │                                                                                                              │
-│      │  Request              Tabs                   Focus & layout              Open                   App          │
-│      │  e  send              t  new HTTP            h j k l  focus              v  environment         q  quit      │
-│      │  m  watch             g  new gRPC            w W  next / previous pane   V  edit environments   ?  help      │
-│      │  F  favorite          y  new WebSocket       ] [  pane tab               S  MCP servers         ,  settings  │
-│      │  u  copy as curl      E  new SSE             b  sidebar                  r  history                          │
-│      │  f  format body       M  new MQTT            z  zoom                     i  import                           │
-│      │  O  edit in $EDITOR   a  new MCP             > <  sidebar width                                              │
-│      │  K  move to secret    c  close               + -  split height                                               │
-│      │  *  show secrets      n p  next / previous                                                                   │
-│      │                       P  pin                                                                                 │
-│      │                                                                                                              │
-╰─── 6 ╰───────────────────────────────────────────────────────────────────────────────────────────────── Esc cancel ─╯
+│                    ╭─ ^W ───────────────────────────────────────────────────────────────────────────────────────────╮│
+│                    │                                                                                                │
+│                    │  Request              Tabs                   Focus & layout              Open                  │
+│                    │  e  send              t  new HTTP            h j k l  focus              v  environment        │
+│                    │  m  watch             g  new gRPC            w W  next / previous pane   V  edit environments  │
+│                    │  F  favorite          y  new WebSocket       ] [  pane tab               S  MCP servers        │
+│                    │  u  copy as curl      E  new SSE             b  sidebar                  r  history            │
+│                    │  f  format body       M  new MQTT            z  zoom                     i  import             │
+│                    │  O  edit in $EDITOR   a  new MCP             > <  sidebar width                                │
+│                    │  K  move to secret    c  close               + -  split height                                 │
+│                    │  *  show secrets      n p  next / previous                                                     │
+│                    │                       P  pin                                                                   │
+│                    │                                                                                                │
+│                    │  App                                                                                           │
+│                    │  q  quit                                                                                       │
+│                    │  ?  help                                                                                       │
+│                    │  Space  pane commands                                                                          │
+│                    │  ,  settings                                                                                   │
+│                    │                                                                                                │
+╰─── 6 requests · 2 f╰─────────────────────────────────────────────────────────────────────────────────── Esc cancel ─╯
  demo                                                                                                     ^W … next key

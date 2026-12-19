@@ -90,14 +90,11 @@ pub(super) fn draw_import(
 pub(super) fn draw_report(app: &mut App, buf: &mut Buffer, frame: Frame<'_>, rep: &mut Report) {
     let w = frame.area.width.min(100).saturating_sub(8).max(10) as usize;
     // Rows as the wrapped viewer draws them (it breaks long words too).
-    let lines: usize = (0..rep.viewer.doc.line_count(ViewMode::Raw))
+    let mode = rep.viewer.mode;
+    let lines: usize = (0..rep.viewer.doc.line_count(mode))
         .map(|i| {
             let mut rows = 1;
-            sendito_pipeline::doc::wrap_breaks(
-                &rep.viewer.doc.line_ref(ViewMode::Raw, i),
-                w,
-                |_| rows += 1,
-            );
+            sendito_pipeline::doc::wrap_breaks(&rep.viewer.doc.line_ref(mode, i), w, |_| rows += 1);
             rows
         })
         .sum();

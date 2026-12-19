@@ -22,6 +22,7 @@ pub struct Column {
 }
 
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)] // Keep text cells inline to avoid one allocation per cell.
 pub enum Cell {
     Text(TextEditor),
     Choice(usize),

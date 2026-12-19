@@ -62,7 +62,7 @@ fn roots_of(ca_pem: &[u8]) -> Result<RootCertStore, String> {
 }
 
 fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// A TLS server config: the server presents its certificate and, with

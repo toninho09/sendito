@@ -444,15 +444,9 @@ pub(super) fn scrollbar(
     focused: bool,
     theme: &Theme,
 ) {
-    if outer.height < 4 || len <= view || view == 0 {
+    let Some((off, size)) = crate::app::thumb(outer, pos, len, view) else {
         return;
-    }
-    let track = (outer.height - 2) as usize;
-    let size = (track * view / len).clamp(1, track);
-    let max_pos = len - view;
-    let off = (pos.min(max_pos) * (track - size) + max_pos / 2)
-        .checked_div(max_pos)
-        .unwrap_or(0);
+    };
     let x = outer.x + outer.width - 1;
     let thumb = if theme.heavy_focus && focused {
         "█"

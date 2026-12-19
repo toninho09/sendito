@@ -474,20 +474,28 @@ impl App {
 
     pub(super) fn sidebar_key(&mut self, key: KeyEvent) {
         if self.sidebar_mode == SidebarMode::History {
-            let n = self.history.as_ref().map(|h| h.len()).unwrap_or(0);
+            let rows = self.history_matches();
+            let n = rows.len();
+            let current = rows.iter().position(|i| *i == self.history_sel);
+            let step = |d| crate::list::step(current.unwrap_or(0), d, n);
+            let next = match key.code {
+                KeyCode::Up | KeyCode::Char('k') => Some(step(-1)),
+                KeyCode::Down | KeyCode::Char('j') => Some(step(1)),
+                KeyCode::Home => Some(0),
+                KeyCode::End => Some(n.saturating_sub(1)),
+                KeyCode::PageUp => Some(step(-10)),
+                KeyCode::PageDown => Some(step(10)),
+                _ => None,
+            };
+            if let Some(i) = next.and_then(|i| rows.get(i)) {
+                self.history_sel = *i;
+            }
             match key.code {
-                KeyCode::Up | KeyCode::Char('k') => {
-                    self.history_sel = crate::list::step(self.history_sel, -1, n)
+                KeyCode::Char('/') => self.focus = Focus::Filter,
+                KeyCode::Enter if current.is_some() => self.open_history(self.history_sel, false),
+                KeyCode::Char('s') if current.is_some() => {
+                    self.save_history_prompt(self.history_sel)
                 }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    self.history_sel = crate::list::step(self.history_sel, 1, n)
-                }
-                KeyCode::Home => self.history_sel = 0,
-                KeyCode::End => self.history_sel = n.saturating_sub(1),
-                KeyCode::PageUp => self.history_sel = crate::list::step(self.history_sel, -10, n),
-                KeyCode::PageDown => self.history_sel = crate::list::step(self.history_sel, 10, n),
-                KeyCode::Enter => self.open_history(self.history_sel, false),
-                KeyCode::Char('s') => self.save_history_prompt(self.history_sel),
                 KeyCode::Esc => self.toggle_history(),
                 _ => {}
             }

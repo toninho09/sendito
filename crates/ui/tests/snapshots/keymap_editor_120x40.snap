@@ -21,6 +21,8 @@ expression: screen
 │   Close the current tab                                        Ctrl+W c                                    │
 │   Next open request tab                                        Ctrl+W n, Ctrl+PageDown                     │
 │   Previous open request tab                                    Ctrl+W p, Ctrl+PageUp                       │
+│   Go back to the tab you were on before                        Alt+Left                                    │
+│   Go forward to the tab you came back from                     Alt+Right                                   │
 │   Pin or unpin the current tab (pinned tabs stay first)        Ctrl+W P                                    │
 │   Focus the pane to the left                                   Ctrl+W h, Ctrl+W Left                       │
 │   Focus the pane below                                         Ctrl+W j, Ctrl+W Down                       │
@@ -31,8 +33,6 @@ expression: screen
 │   Next tab of the focused pane (e.g. Params → Headers)         Ctrl+W ]                                    │
 │   Previous tab of the focused pane                             Ctrl+W [                                    │
 │   Jump to tab 1 of the focused pane                            Alt+1                                       │
-│   Jump to tab 2 of the focused pane                            Alt+2                                       │
-│   Jump to tab 3 of the focused pane                            Alt+3                                       │
 │                                                                                                            │
 │ Enter records new keys, Ctrl+A adds one, Del restores the default. Tab: all: both editing modes.           │
 │                                                                                                            │

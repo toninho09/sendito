@@ -323,6 +323,13 @@ pub(super) fn draw_response(app: &mut App, buf: &mut Buffer, area: Rect, theme: 
                     focused,
                     theme,
                 );
+                app.scroll_bars.push(ScrollBar {
+                    outer: area,
+                    id: ScrollId::Response,
+                    pos: v.scroll,
+                    len: v.row_count(),
+                    view: vr.height as usize,
+                });
                 // Where the view is, in the bottom border.
                 let more = v.scroll + (vr.height as usize) < v.row_count();
                 let st = format!(

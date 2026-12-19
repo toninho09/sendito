@@ -4,6 +4,9 @@
 
 ### Terminal UI
 
+* Insert saved snippets with `@snippet`. Use `Tab` to move between fields.
+* Copy and edit a theme with `:theme new`. Preview colors before saving.
+
 * A right click opens a menu at the pointer with the commands of the pane or
   the dialog under it, each with its key: the commands of the pane first, then
   the global ones by `Ctrl+W` group, under the title of the group. The menu
@@ -16,6 +19,41 @@
   runs, so the next hint moves up.
 * In the menu of the tree, `n new request here` creates the file in the
   selected folder; the global `new HTTP`, `new gRPC`, ... open an unsaved tab.
+* `Ctrl+W Space` opens the menu of the focused pane at the top left of the
+  pane, the same menu as the right click.
+* The command palette lists the help first, then cancel while a request runs,
+  then the commands of the focused pane and the rest by `Ctrl+W` group. The
+  actions that do nothing now come last, dim; `Enter` on one of them closes
+  the palette and says why.
+* The palette lists a `Help: <page>` row for each page of the help. A word of
+  the page text finds the row; `Enter` opens the page.
+* A confirm question starts with the focus on its neutral button (Cancel, Keep
+  editing), not on the action it asks about.
+* The top bar ends with the key caps `Ctrl+P menu` and `Ctrl+Q quit`; a click
+  on each runs it. On a narrow bar the `quit` key drops out first, then `menu`.
+* Shift with the wheel, or the horizontal wheel, scrolls the response sideways
+  while it does not wrap.
+* The scrollbars of the sidebar tree and of the response take the mouse: drag
+  the thumb to scroll, click the track to page towards the click.
+* `Alt+Left` and `Alt+Right` go back and forward between the tabs you visited.
+* `Ctrl+Q` with unsaved tabs opens a "Close tabs?" dialog: one row per tab,
+  with `save` or `discard` for each. A tab without a file asks for its name
+  first. The dialog notes the tabs that still run.
+* The terminal bell rings when a request runs for `[ui] bell_after_s`
+  seconds (default 10, also in Settings), once per request; `0` turns it off.
+* Sendito looks at the disk every 2 seconds. A request file written by
+  another program reloads in a clean tab; a dirty tab keeps its edits and
+  the status line says that its file changed (`:revert` loads the file
+  again, `Ctrl+S` overwrites it). A file that does not parse says why. A
+  config file or a theme written outside applies without a restart.
+* `Ctrl+F` (or `/` in vim normal mode) finds and replaces in a multi-line
+  editor: a bar under the editor with the match count, `Enter` / `Shift+Enter`
+  for the next and previous match, `Alt+C` for the case, `Ctrl+R` for the
+  replacement field, `Alt+R` / `Alt+A` to replace this or every match.
+* `contrast-light` is a built-in theme with a white background and dark accents.
+* Press `v` to inspect the response value at the cursor in a separate window.
+* Search history with `/` in the History sidebar or `@history` in the command palette.
+* HTTP Watch marks changes between successive JSON responses.
 
 ## 0.4.0 — 2026-11-27
 

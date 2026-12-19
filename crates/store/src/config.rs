@@ -67,6 +67,9 @@ pub struct UiConfig {
     /// Default watch interval, in seconds (`:watch` re-sends the active
     /// request on this interval until stopped).
     pub watch_interval_s: u64,
+    /// Ring the terminal bell when a request runs for this many seconds, once
+    /// per request. `0` turns the bell off.
+    pub bell_after_s: u64,
     /// Key hints in the footer: `full` (as many as fit, the default),
     /// `short` (the three most used) or `off` (only the menu and help keys).
     pub hints: String,
@@ -89,6 +92,7 @@ impl Default for UiConfig {
             confirm_quit: true,
             sticky_folders: true,
             watch_interval_s: 5,
+            bell_after_s: 10,
             hints: "full".into(),
             stream_messages_kept: 10_000,
             hide_plain_secrets: false,

@@ -1111,6 +1111,17 @@ whose name has `token`, `secret`, `key` or `session` are saved as `••••�
 `:examples` lists them and shows one in the response pane, and
 `:examples delete <name>` deletes one. Examples are never sent.
 
+## Snippets
+
+Save one UTF-8 snippet per `<name>.<language>` file. Sendito reads `snippets/`
+next to the global config and `.sendito/snippets/` in the project. The project
+copy wins if the name and language match. The extension labels the snippet;
+it does not limit where you can insert it.
+
+Use `$1` or `${1}` for an empty field and `${1:default}` for a field with text.
+The editor visits positive field numbers in order. Use `$0` for the final
+cursor position. Other dollar signs stay in the text.
+
 ## Environment files
 
 `.sendito/environments/<name>.toml` and `.sendito/collection.toml`:
@@ -1207,6 +1218,7 @@ sticky_folders = true    # pin the folders of the top tree row while scrolling
 mouse = true
 confirm_quit = true
 watch_interval_s = 5     # :watch re-sends the active request this often
+bell_after_s = 10        # the bell rings when a request runs this long; 0 = off
 stream_messages_kept = 10000  # messages a gRPC/WebSocket stream keeps; oldest go first
 hints = "full"           # footer key hints: full | short | off
 hide_plain_secrets = false  # show •••••• for a credential typed as plain text

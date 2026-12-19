@@ -2,6 +2,8 @@
 //! text, hex and search. Documents index lines by offset so 10 MB bodies stay
 //! cheap to render.
 
+use std::collections::BTreeMap;
+
 use unicode_width::UnicodeWidthChar;
 
 pub use crate::pretty::BodyFormat;
@@ -256,6 +258,72 @@ impl Doc {
 
     pub fn append_text(&mut self, s: &str) {
         self.raw.append(s);
+    }
+
+    /// Scalar values and empty containers, indexed by jq path.
+    /// Returns `None` when the document is not JSON or exceeds the limit.
+    pub fn leaves(&self) -> Option<BTreeMap<String, String>> {
+        let pretty = self.pretty.as_ref().filter(|_| self.is_json())?;
+        let mut leaves = BTreeMap::new();
+        for i in 0..pretty.len() {
+            let line = pretty.line(i).trim().trim_end_matches(',');
+            let (_, value) = split_key(line);
+            if matches!(value, "{" | "[" | "}" | "]") {
+                continue;
+            }
+            if leaves.len() >= 50_000 {
+                return None;
+            }
+            leaves.insert(self.json_path(i)?, value.to_string());
+        }
+        Some(leaves)
+    }
+
+    /// The opening line or value line for each jq path.
+    pub fn line_paths(&self) -> Option<BTreeMap<String, usize>> {
+        let pretty = self.pretty.as_ref().filter(|_| self.is_json())?;
+        Some(
+            (0..pretty.len())
+                .filter_map(|i| {
+                    let line = pretty.line(i).trim().trim_end_matches(',');
+                    (!matches!(line, "}" | "]"))
+                        .then(|| self.json_path(i).map(|p| (p, i)))
+                        .flatten()
+                })
+                .collect(),
+        )
+    }
+
+    pub fn json_parent_line(&self, line: usize) -> Option<usize> {
+        let (parent, _) = *self.tree.get()?.get(line)?;
+        (parent != NO_FOLD).then_some(parent as usize)
+    }
+
+    /// The JSON value and its jq path on a pretty line.
+    pub fn json_value(&self, line: usize) -> Option<(String, String)> {
+        let path = self.json_path(line)?;
+        let pretty = self.pretty.as_ref()?;
+        let tree = self.tree.get()?;
+        let (parent, index) = *tree.get(line)?;
+        let start = if index == CLOSING {
+            parent as usize
+        } else {
+            line
+        };
+        let first = split_key(pretty.line(start).trim_start()).1;
+        let mut value = first.trim_end_matches(',').to_string();
+        if let Some(end) = self.fold_end(start) {
+            for i in start + 1..=end {
+                value.push('\n');
+                let text = pretty.line(i);
+                value.push_str(if i == end {
+                    text.trim_end_matches(',')
+                } else {
+                    text
+                });
+            }
+        }
+        Some((path, value))
     }
 
     /// The jq path of the JSON value on a pretty line, e.g. `.items[0].email`
@@ -603,6 +671,17 @@ mod tests {
         };
         assert_eq!(at(0), ".");
         assert_eq!(at(find("\"items\"")), ".items");
+        let (path, value) = d.json_value(find("\"items\"")).unwrap();
+        assert_eq!(path, ".items");
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&value)
+                .unwrap()
+                .is_array()
+        );
+        assert_eq!(
+            d.json_value(find("\"id\": 2")),
+            Some((".items[1].id".into(), "2".into()))
+        );
         assert_eq!(at(find("\"id\": 1")), ".items[0].id");
         assert_eq!(at(find("\"x\"")), r#".items[0]["a b"].x"#);
         assert_eq!(at(find("\"id\": 2")), ".items[1].id");

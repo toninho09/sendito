@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// Columns that the horizontal wheel (or Shift and the wheel) moves.
+const HSCROLL_STEP: isize = 6;
+
 impl App {
     // ----- mouse --------------------------------------------------------
 
@@ -61,15 +64,60 @@ impl App {
                 self.drag = None;
                 self.drop_target = None;
             }
-            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
-                let d: isize = if m.kind == MouseEventKind::ScrollUp {
-                    -3
+            MouseEventKind::ScrollLeft | MouseEventKind::ScrollRight => {
+                let d: isize = if m.kind == MouseEventKind::ScrollLeft {
+                    -HSCROLL_STEP
                 } else {
-                    3
+                    HSCROLL_STEP
                 };
-                self.scroll_at(x, y, d);
+                self.hscroll_at(x, y, d);
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                let up = m.kind == MouseEventKind::ScrollUp;
+                if m.modifiers.contains(KeyModifiers::SHIFT) {
+                    // Shift and the wheel scroll sideways.
+                    self.hscroll_at(x, y, if up { -HSCROLL_STEP } else { HSCROLL_STEP });
+                } else {
+                    self.scroll_at(x, y, if up { -3 } else { 3 });
+                }
             }
             _ => {}
+        }
+    }
+
+    /// Scrolls sideways the viewer or the editor under the pointer. The
+    /// response viewer does nothing while it wraps.
+    pub(super) fn hscroll_at(&mut self, x: u16, y: u16, d: isize) {
+        let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+        if self.overlay.is_some() {
+            let over_dialog = matches!(
+                self.hit_at(x, y),
+                Some((_, Hit::Overlay(h))) if h != OverlayHit::Outside
+            );
+            if over_dialog && let Some(ov) = &mut self.overlay {
+                match ov {
+                    Overlay::Report(r) => r.viewer.hscroll_by(d),
+                    Overlay::Help(h) => h.viewer.hscroll_by(d),
+                    _ => {}
+                }
+            }
+            return;
+        }
+        if inside(self.areas.resp_body) {
+            self.with_viewer(|v| v.hscroll_by(d));
+        } else if inside(self.areas.req_body) {
+            let rects = self.areas.field_rects.clone();
+            if let Some(t) = self.tab_mut() {
+                let fields = t.fields();
+                for (i, r) in rects.iter().enumerate() {
+                    if inside(*r)
+                        && let Some(f) = fields.get(i)
+                        && let Some(e) = t.ed.text_mut(*f)
+                    {
+                        e.scroll_col = (e.scroll_col as isize + d).max(0) as usize;
+                    }
+                }
+            }
         }
     }
 
@@ -127,10 +175,9 @@ impl App {
                 self.tree.scroll =
                     ((self.tree.scroll as isize + d).clamp(0, max as isize)) as usize;
             } else {
-                let n = self.history.as_ref().map(|h| h.len()).unwrap_or(0);
-                self.history_scroll = ((self.history_scroll as isize + d)
-                    .clamp(0, n.saturating_sub(1) as isize))
-                    as usize;
+                let last = self.history_max_scroll();
+                self.history_scroll =
+                    ((self.history_scroll as isize + d).clamp(0, last as isize)) as usize;
             }
         } else if inside(self.areas.resp_body) {
             self.with_viewer(|v| v.scroll_by(d));
@@ -154,8 +201,64 @@ impl App {
         }
     }
 
+    /// Starts dragging the thumb of `id`; `grab` keeps the row of the thumb
+    /// the pointer holds.
+    fn grab_scrollbar(&mut self, id: ScrollId, y: u16) {
+        let grab = self
+            .scroll_bars
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|sb| thumb(sb.outer, sb.pos, sb.len, sb.view).map(|(off, _)| (sb.outer, off)))
+            .map_or(0, |(outer, off)| y.saturating_sub(outer.y + 1 + off as u16));
+        self.drag = Some(Drag::Scroll { id, grab });
+    }
+
+    /// Whether the pointer is above the thumb of `id`: the page to go.
+    fn on_thumb_top(&self, id: ScrollId, y: u16) -> bool {
+        self.scroll_bars
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|sb| thumb(sb.outer, sb.pos, sb.len, sb.view).map(|(off, _)| (sb.outer, off)))
+            .is_none_or(|(outer, off)| y < outer.y + 1 + off as u16)
+    }
+
+    /// Moves the view of `id` one page up or down.
+    fn page_scroll(&mut self, id: ScrollId, up: bool) {
+        let Some(sb) = self.scroll_bars.iter().find(|s| s.id == id) else {
+            return;
+        };
+        let pos = if up {
+            sb.pos.saturating_sub(sb.view)
+        } else {
+            sb.pos + sb.view
+        };
+        self.set_scroll(id, pos);
+    }
+
+    /// Puts the view of `id` at `pos` in its content.
+    fn set_scroll(&mut self, id: ScrollId, pos: usize) {
+        match id {
+            ScrollId::Tree => {
+                let sticky = self.project.config.ui.sticky_folders;
+                let max = self
+                    .tree
+                    .max_scroll(self.areas.tree.height as usize, sticky);
+                self.tree.scroll = pos.min(max);
+                self.tree.follow = false;
+            }
+            ScrollId::Response => self.with_viewer(|v| v.set_scroll(pos)),
+        }
+    }
+
     pub(super) fn on_drag(&mut self, x: u16, y: u16) {
         match self.drag.clone() {
+            Some(Drag::Scroll { id, grab }) => {
+                if let Some(sb) = self.scroll_bars.iter().find(|s| s.id == id) {
+                    let off = y.saturating_sub(sb.outer.y + 1).saturating_sub(grab) as usize;
+                    let pos = scroll_pos(sb.outer, off, sb.len, sb.view);
+                    self.set_scroll(id, pos);
+                }
+            }
             Some(Drag::Sidebar) => {
                 let w = if self.project.config.ui.sidebar == "right" {
                     self.size.0.saturating_sub(x)
@@ -263,8 +366,7 @@ impl App {
         }
         match hit {
             Hit::Tab(i) => {
-                self.active = i;
-                self.session_dirty = true;
+                self.set_active(i);
             }
             Hit::TabClose(i) => {
                 self.active = i;
@@ -273,6 +375,23 @@ impl App {
             Hit::NewTab => self.new_tab(Request::new_http()),
             Hit::EnvSelector => self.open_env_picker(),
             Hit::HelpButton => self.open_help(),
+            Hit::MenuButton => self.open_palette(""),
+            Hit::QuitButton => self.request_quit(),
+            Hit::ScrollThumb(id) => self.grab_scrollbar(id, y),
+            Hit::ScrollTrack(id) => {
+                // A click on the track pages towards the pointer and takes
+                // the thumb.
+                let up = self.on_thumb_top(id, y);
+                self.page_scroll(id, up);
+                if let Some(sb) = self.scroll_bars.iter().find(|s| s.id == id)
+                    && let Some((_, size)) = thumb(sb.outer, sb.pos, sb.len, sb.view)
+                {
+                    self.drag = Some(Drag::Scroll {
+                        id,
+                        grab: (size / 2) as u16,
+                    });
+                }
+            }
             Hit::SidebarMode(m) => {
                 self.sidebar_mode = m;
                 if m == SidebarMode::History {
@@ -624,13 +743,17 @@ impl App {
                 return;
             }
             (Overlay::Picker(p), OverlayHit::Outside)
-                if matches!(p.action, PickAction::EnvFile { .. }) || p.action.is_theme() =>
+                if matches!(p.action, PickAction::EnvFile { .. } | PickAction::ThemeSave)
+                    || p.action.is_theme() =>
             {
                 self.overlay = Some(ov);
                 self.overlay_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
                 return;
             }
-            (Overlay::Records(_) | Overlay::Keymap(_), OverlayHit::Outside) => {
+            (
+                Overlay::Records(_) | Overlay::Keymap(_) | Overlay::ThemeEditor(_),
+                OverlayHit::Outside,
+            ) => {
                 self.overlay = Some(ov);
                 self.overlay_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
                 return;
@@ -648,28 +771,29 @@ impl App {
             (Overlay::Prompt(p), OverlayHit::Outside) if p.pending() => {
                 let title = p.title.clone();
                 self.parked_dialog = Some(ov);
-                self.overlay = Some(Overlay::Confirm(Confirm {
-                    title: "Unsaved text".into(),
-                    message: format!("Discard the text typed into \"{title}\"?"),
-                    buttons: vec!["Discard".into(), "Keep editing".into()],
-                    sel: 1,
-                    action: ConfirmAction::DialogClose,
-                }));
+                self.overlay = Some(Overlay::Confirm(Confirm::new(
+                    "Unsaved text",
+                    format!("Discard the text typed into \"{title}\"?"),
+                    vec!["Discard".into(), "Keep editing".into()],
+                    ConfirmAction::DialogClose,
+                )));
                 return;
             }
             (Overlay::Import(i), OverlayHit::Outside) if i.pending() => {
                 self.parked_dialog = Some(ov);
-                self.overlay = Some(Overlay::Confirm(Confirm {
-                    title: "Unsaved text".into(),
-                    message: "Discard the text typed into \"Import\"?".into(),
-                    buttons: vec!["Discard".into(), "Keep editing".into()],
-                    sel: 1,
-                    action: ConfirmAction::DialogClose,
-                }));
+                self.overlay = Some(Overlay::Confirm(Confirm::new(
+                    "Unsaved text",
+                    "Discard the text typed into \"Import\"?",
+                    vec!["Discard".into(), "Keep editing".into()],
+                    ConfirmAction::DialogClose,
+                )));
                 return;
             }
             (Overlay::Import(_), OverlayHit::Outside) => keep = false,
-            (_, OverlayHit::Outside) => keep = matches!(ov, Overlay::Confirm(_)),
+            // A quit question stays: a click on its backdrop answers nothing.
+            (_, OverlayHit::Outside) => {
+                keep = matches!(ov, Overlay::Confirm(_) | Overlay::DirtyTabs(_))
+            }
             (Overlay::Picker(p), OverlayHit::Input) => {
                 p.filter.click(x.saturating_sub(rect.x), 0, false);
             }
@@ -699,6 +823,43 @@ impl App {
             (Overlay::Confirm(c), OverlayHit::Button(i)) => {
                 let action = c.action.clone();
                 self.confirm(action, i);
+                keep = false;
+            }
+            (Overlay::ThemeEditor(e), OverlayHit::ThemeName) => {
+                e.editing_name = true;
+                e.name.click(x.saturating_sub(rect.x), 0, false);
+            }
+            (Overlay::ThemeEditor(e), OverlayHit::ThemeColor(i)) => {
+                if e.sel != i {
+                    e.select(i);
+                }
+                e.editing_name = false;
+            }
+            (Overlay::ThemeEditor(_), OverlayHit::Button(i)) => {
+                self.overlay = Some(ov);
+                if i == 0 {
+                    self.overlay_theme_save();
+                } else {
+                    self.overlay_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+                }
+                return;
+            }
+            (Overlay::DirtyTabs(d), OverlayHit::DirtyRow(i)) => d.sel = i,
+            (Overlay::DirtyTabs(d), OverlayHit::DirtyChoice { row, choice }) => {
+                if let Some(r) = d.rows.get_mut(row) {
+                    r.1 = choice;
+                }
+                d.sel = row;
+            }
+            (Overlay::DirtyTabs(_), OverlayHit::Button(0)) => {
+                if let Overlay::DirtyTabs(d) = &mut ov {
+                    let rows = std::mem::take(&mut d.rows);
+                    self.close_dirty_tabs(rows);
+                }
+                keep = false;
+            }
+            (Overlay::DirtyTabs(_), OverlayHit::Button(_)) => {
+                self.set_status("staying: nothing was saved or discarded", StatusKind::Info);
                 keep = false;
             }
             // A click selects a setting; the value chip (or a double click)

@@ -9,6 +9,7 @@ pub mod env_editor;
 mod mcp_editor;
 mod palette;
 mod settings;
+pub mod theme_editor;
 pub use env_editor::{BASE_THEME, EnvEditor, EnvFocus};
 pub use mcp_editor::*;
 pub use palette::*;
@@ -41,6 +42,9 @@ pub enum ConfirmAction {
     /// 1 = keep editing.
     DialogClose,
     ClearHistory,
+    /// Load the file of tab `id` again, dropping its edits: 0 = drop,
+    /// 1 = keep editing.
+    Revert(u64),
     /// Delete the cookie with this number from the active environment's jar.
     DeleteCookie(usize),
     /// Delete every cookie of the active environment.
@@ -69,8 +73,11 @@ pub enum PromptAction {
         folder: String,
     },
     Rename(String),
+    /// `closing`: the prompt belongs to a quit in progress (see
+    /// `App::step_closing`); a cancelled prompt ends that quit.
     SaveAs {
         tab: u64,
+        closing: bool,
     },
     SaveBody,
     NewEnv,
@@ -104,6 +111,7 @@ pub enum PickAction {
     Theme {
         settings: bool,
     },
+    ThemeSave,
     /// The cookie jar: item i is cookie i + 1; the last item clears all.
     Cookie,
     /// Sign in to (or out of) an OAuth identity or an MCP server.
@@ -245,7 +253,10 @@ impl Picker {
         }
         self.selected().map(|i| match self.items[i].as_str() {
             env_editor::BASE_THEME => base.to_string(),
-            item => item.to_string(),
+            item => item
+                .strip_prefix(theme_editor::COPY_THEME)
+                .unwrap_or(item)
+                .to_string(),
         })
     }
 }
@@ -269,9 +280,54 @@ pub struct Confirm {
     pub action: ConfirmAction,
 }
 
+/// What happens to a tab with unsaved changes when Sendito closes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabChoice {
+    Save,
+    Discard,
+}
+
+/// The "Close tabs?" dialog: one row per tab with unsaved changes, and the
+/// choice for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirtyTabs {
+    pub rows: Vec<(u64, TabChoice)>,
+    pub sel: usize,
+}
+
+impl Confirm {
+    /// A question with the focus on its neutral button: the first whose name
+    /// starts with cancel, keep, no, back or stay. Without one, the first
+    /// button has the focus. `Enter` presses the focused button.
+    pub fn new(
+        title: impl Into<String>,
+        message: impl Into<String>,
+        buttons: Vec<String>,
+        action: ConfirmAction,
+    ) -> Self {
+        let sel = buttons
+            .iter()
+            .position(|b| {
+                let b = b.to_lowercase();
+                ["cancel", "keep", "no", "back", "stay"]
+                    .iter()
+                    .any(|p| b.starts_with(p))
+            })
+            .unwrap_or(0);
+        Self {
+            title: title.into(),
+            message: message.into(),
+            buttons,
+            sel,
+            action,
+        }
+    }
+}
+
 pub struct Report {
     pub title: String,
     pub viewer: Viewer,
+    pub value_preview: bool,
     /// Text copied with `y`.
     pub copy_text: String,
     /// Already on the clipboard (the button then reads "Copy again").
@@ -366,6 +422,8 @@ pub enum Overlay {
     Help(Help),
     Settings(SettingsView),
     Confirm(Confirm),
+    DirtyTabs(DirtyTabs),
+    ThemeEditor(Box<theme_editor::ThemeEditor>),
     Prompt(Prompt),
     Picker(Picker),
     Env(EnvEditor),
@@ -378,6 +436,27 @@ pub enum Overlay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_confirm_focuses_its_neutral_button() {
+        let sel = |buttons: &[&str]| {
+            Confirm::new(
+                "title",
+                "message",
+                buttons.iter().map(|b| b.to_string()).collect(),
+                ConfirmAction::Quit,
+            )
+            .sel
+        };
+        assert_eq!(sel(&["Delete", "Cancel"]), 1);
+        assert_eq!(sel(&["Save", "Discard", "Cancel"]), 2);
+        assert_eq!(sel(&["Discard", "Keep editing"]), 1);
+        assert_eq!(
+            sel(&["Quit"]),
+            0,
+            "without a neutral button the first has the focus"
+        );
+    }
 
     #[test]
     fn fuzzy_and_picker() {
@@ -471,6 +550,8 @@ mod tests {
             sel: 0,
             scroll: 0,
             armed: true,
+            inert: Vec::new(),
+            help: Vec::new(),
         };
         let v: Vec<PaletteItem> = p.visible().iter().map(|i| p.items[*i].0.clone()).collect();
         assert_eq!(
@@ -493,9 +574,61 @@ mod tests {
             sel: 0,
             scroll: 0,
             armed: true,
+            inert: Vec::new(),
+            help: Vec::new(),
         };
         let v = p.visible();
         assert!(v.len() >= 2);
+    }
+
+    #[test]
+    fn inert_rows_come_last() {
+        let item = |a, label: &str| (PaletteItem::Action(a), label.to_string(), String::new());
+        let mut p = Palette {
+            input: TextEditor::single(""),
+            items: vec![
+                item(crate::keymap::Action::Send, "send"),
+                item(crate::keymap::Action::Save, "save"),
+                item(crate::keymap::Action::Help, "help"),
+            ],
+            sel: 0,
+            scroll: 0,
+            armed: true,
+            inert: vec![0],
+            help: Vec::new(),
+        };
+        let labels = |p: &Palette| -> Vec<String> {
+            p.visible().iter().map(|i| p.items[*i].1.clone()).collect()
+        };
+        // Untouched: the help first, the inert action last.
+        assert_eq!(labels(&p), ["help", "save", "send"]);
+        // A query keeps that order: the inert action stays after the others
+        // that match as written.
+        p.input = TextEditor::single("e");
+        assert_eq!(labels(&p), ["save", "help", "send"]);
+        // A scattered match comes after a row that holds the text, even an
+        // inert one.
+        p.input = TextEditor::single("se");
+        assert_eq!(labels(&p), ["send", "save"]);
+    }
+
+    #[test]
+    fn help_rows_match_the_text_of_the_page() {
+        let item = |page, label: &str| (PaletteItem::Help(page), label.to_string(), String::new());
+        let p = Palette {
+            input: TextEditor::single("gamma"),
+            items: vec![item(0, "Help: X"), item(1, "Help: Y")],
+            sel: 0,
+            scroll: 0,
+            armed: true,
+            inert: Vec::new(),
+            help: vec![
+                ("X".to_owned(), "alpha beta".to_owned()),
+                ("Y".to_owned(), "beta gamma".to_owned()),
+            ],
+        };
+        let rows: Vec<String> = p.visible().iter().map(|i| p.items[*i].1.clone()).collect();
+        assert_eq!(rows, ["Help: Y"]);
     }
 
     #[test]
@@ -516,6 +649,8 @@ mod tests {
             sel: 0,
             scroll: 0,
             armed: true,
+            inert: Vec::new(),
+            help: Vec::new(),
         };
         let v: Vec<&str> = p.visible().iter().map(|i| p.items[*i].1.as_str()).collect();
         assert!(v.contains(&":cookies"), "{v:?}");

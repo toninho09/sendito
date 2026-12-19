@@ -58,6 +58,26 @@ pub fn dirs(global_config: Option<&Path>, root: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// Writes a new theme file without replacing an existing file.
+pub fn write_copy(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let result = file
+        .write_all(text.as_bytes())
+        .and_then(|()| file.sync_all());
+    if result.is_err() {
+        drop(file);
+        let _ = fs::remove_file(path);
+    }
+    result
+}
+
 /// Parses one theme file.
 pub fn parse(text: &str, path: &Path) -> Result<ThemeFile, String> {
     let raw: Raw = toml::from_str(text).map_err(|e| format!("{}: {e}", path.display()))?;

@@ -2,7 +2,7 @@
 source: crates/ui/tests/snapshots.rs
 expression: screen
 ---
- sendito   +                                                                                       ● local ▾   F1  help
+ sendito   +                                                         ● local ▾   F1  help   Ctrl+P  menu   Ctrl+Q  quit
 ╭ Requests  History ─────────╮╭────────────────────────────────────────────────────────────────────────────────────────╮
 │ ★ Favorites                ││                                                                                        │
 │  GET   health              ││                                                                                        │

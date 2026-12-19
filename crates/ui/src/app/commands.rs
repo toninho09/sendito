@@ -1,6 +1,7 @@
 //! Pickers, the command palette, help and the `:command` handlers.
 
 use super::*;
+use crate::keymap::{MenuGroup, menu_entry};
 
 impl App {
     // ----- misc actions -------------------------------------------------
@@ -60,6 +61,7 @@ impl App {
     pub fn open_palette(&mut self, prefill: &str) {
         self.clear_transient_status();
         let mut items: Vec<(PaletteItem, String, String)> = Vec::new();
+        let mut actions: Vec<Action> = Vec::new();
         for a in Action::ALL {
             if matches!(
                 a,
@@ -95,14 +97,55 @@ impl App {
             ) {
                 continue;
             }
+            actions.push(*a);
+        }
+        // The actions that do nothing now come last, dim. Before them: the
+        // help, then cancel and end stream while something runs, then the
+        // commands of the focused pane, then the rest by Ctrl+W group.
+        let (ctxs, _) = self.menu_contexts();
+        let own: Vec<Ctx> = ctxs.into_iter().filter(|c| *c != Ctx::Global).collect();
+        let own_actions = self.keymap.actions_in(&own, self.vim);
+        let inert: Vec<Action> = actions
+            .iter()
+            .copied()
+            .filter(|a| !self.action_applies(*a))
+            .collect();
+        actions.sort_by_key(|a| {
+            let inert = inert.contains(a);
+            let class = if *a == Action::Help {
+                0
+            } else if matches!(a, Action::Cancel | Action::EndStream) && !inert {
+                1
+            } else if inert {
+                4
+            } else if own_actions.contains(a) {
+                2
+            } else {
+                3
+            };
+            let group = if class == 3 {
+                MenuGroup::ALL
+                    .iter()
+                    .position(|g| *g == menu_entry(*a).0)
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            (class, group)
+        });
+        let mut inert_rows = Vec::new();
+        for (i, a) in actions.into_iter().enumerate() {
+            if inert.contains(&a) {
+                inert_rows.push(i);
+            }
             // Up to two keys, e.g. "Ctrl+Enter / F5" (F1 lists them all).
-            let keys = self.keymap.keys_for(*a, self.vim);
+            let keys = self.keymap.keys_for(a, self.vim);
             let keys = if keys.is_empty() {
                 "(unbound)".to_string()
             } else {
                 keys.iter().take(2).cloned().collect::<Vec<_>>().join(" / ")
             };
-            items.push((PaletteItem::Action(*a), a.description().to_string(), keys));
+            items.push((PaletteItem::Action(a), a.description().to_string(), keys));
         }
         for r in self.tree.root.all_requests() {
             items.push((
@@ -137,6 +180,36 @@ impl App {
                 self.setting_value(*id),
             ));
         }
+        // A page of the help: its first line is the detail. The search also
+        // matches the text of the page.
+        let mut help = Vec::new();
+        for (i, s) in super::help::help_sections(&self.keymap, self.vim)
+            .into_iter()
+            .enumerate()
+        {
+            let first = s.text.lines().next().unwrap_or_default().to_owned();
+            items.push((PaletteItem::Help(i), format!("Help: {}", s.name), first));
+            help.push((s.name.to_owned(), s.text.to_lowercase()));
+        }
+        items.extend(self.history_palette_rows());
+        let dirs = sendito_store::snippets::dirs(
+            self.project.global_config.as_deref(),
+            &self.project.root,
+        );
+        let (snippets, warnings) = sendito_store::snippets::load(&dirs);
+        if !warnings.is_empty() {
+            self.set_status(warnings.join("; "), StatusKind::Warn);
+        }
+        items.extend(snippets.into_iter().map(|s| {
+            (
+                PaletteItem::Snippet(s.body),
+                format!("Snippet: {}", s.name),
+                s.lang,
+            )
+        }));
+        if self.history.is_none() {
+            self.load_history();
+        }
         // Commands come last: the untouched list starts with the actions.
         for (c, d) in COMMANDS {
             items.push((PaletteItem::Command(c, d), c.to_string(), d.to_string()));
@@ -151,7 +224,52 @@ impl App {
             sel: 0,
             scroll: 0,
             armed,
+            inert: inert_rows,
+            help,
         }));
+    }
+
+    pub(super) fn insert_snippet(&mut self, body: &str) {
+        use sendito_store::snippets::{Segment, parse};
+        let body = body.replace("\r\n", "\n").replace('\r', "\n");
+        let segments = match parse(&body) {
+            Ok(segments) => segments,
+            Err(message) => {
+                self.set_status(message, StatusKind::Warn);
+                return;
+            }
+        };
+        let Some(editor) = self.focused_text().filter(|e| !e.read_only) else {
+            self.set_status("Focus a text field first.", StatusKind::Info);
+            return;
+        };
+        let row = editor.selection().map_or(editor.cursor.row, |(s, _)| s.row);
+        let indent: String = editor.lines()[row]
+            .chars()
+            .take_while(|c| matches!(c, ' ' | '\t'))
+            .collect();
+        let mut text = String::new();
+        let mut fields = Vec::new();
+        let mut offset = 0;
+        for segment in segments {
+            let (n, part) = match segment {
+                Segment::Text(text) => (None, text),
+                Segment::Field { n, default } => (Some(n), default),
+            };
+            let part = if editor.single_line {
+                editor.normalize(part)
+            } else {
+                part.replace('\n', &format!("\n{indent}"))
+            };
+            let end = offset + part.chars().count();
+            if let Some(n) = n {
+                fields.push((n, offset..end));
+            }
+            text.push_str(&part);
+            offset = end;
+        }
+        editor.insert_snippet(&text, fields);
+        self.changed();
     }
 
     pub fn open_help(&mut self) {
@@ -397,9 +515,15 @@ impl App {
     /// Lists the themes with what kind each is; the selection is shown
     /// at once, and choosing one applies and saves it.
     pub(super) fn open_theme_picker(&mut self, settings: bool) {
-        let items = self.themes.names();
-        let details = items.iter().map(|n| self.themes.kind(n)).collect();
+        let mut items = self.themes.names();
+        let mut details: Vec<_> = items.iter().map(|n| self.themes.kind(n)).collect();
         let cur = items.iter().position(|n| *n == self.theme_name);
+        items.push(format!(
+            "{}{}",
+            crate::overlay::theme_editor::COPY_THEME,
+            self.theme_name
+        ));
+        details.push("open the theme editor".into());
         self.overlay = Some(Overlay::Picker(Picker::new(
             "Theme",
             items,
@@ -522,7 +646,7 @@ impl App {
             "saveas" => {
                 if let Some(t) = self.tab() {
                     let id = t.id;
-                    self.prompt_save_as(id, arg);
+                    self.prompt_save_as(id, arg, false);
                 }
             }
             "wq" | "x" => {
@@ -606,15 +730,15 @@ impl App {
             "history" => self.toggle_history(),
             "cookies" => self.cookies_command(arg),
             "clearhistory" => {
-                self.overlay = Some(Overlay::Confirm(Confirm {
-                    title: "Clear history".into(),
-                    message: "Delete every history entry of this collection?".into(),
-                    buttons: vec!["Delete".into(), "Cancel".into()],
-                    sel: 1,
-                    action: ConfirmAction::ClearHistory,
-                }))
+                self.overlay = Some(Overlay::Confirm(Confirm::new(
+                    "Clear history",
+                    "Delete every history entry of this collection?",
+                    vec!["Delete".into(), "Cancel".into()],
+                    ConfirmAction::ClearHistory,
+                )))
             }
             "format" => self.format_body(),
+            "revert" => self.revert_command(),
             "edit" => self.edit_externally(),
             "pager" => self.open_pager(),
             "jq" => {

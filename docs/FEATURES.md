@@ -212,7 +212,10 @@ The wire rules are exact and spelled out in
 an interval (`[ui] watch_interval_s`, default 5, also in Settings). The status
 line shows `↻ n s` and the Timing tab adds a sparkline. It stops on cancel, tab
 close, environment change or unresolved variables, and is not written to
-history.
+history. Each repeat compares JSON values with the previous response. Pretty view
+marks new values with `+` and changed values or parents of removed values with `*`.
+Raw and Hex show the counts without marks. The comparison uses array positions.
+It does not run on filtered bodies or documents with more than 50,000 values.
 
 **Folder runs**: `sendito run <folder>` sends every request below a folder in
 tree order — see [Headless and CI](#headless-and-ci).
@@ -769,6 +772,23 @@ switches between them; an empty script shows "(empty)".
 * **Session restore** (`.sendito/session.toml`, gitignored): open tabs, drafts,
   active tab and environment, layout, expanded folders, non-secret runtime
   variables and the config scope of the settings.
+* **Quit with unsaved tabs** (`ui.confirm_quit`): a "Close tabs?" dialog
+  lists each tab with unsaved changes, one row per tab, with `save` or
+  `discard` for each (`s`, `d`, `←` `→`, or a click on the word; `↑` `↓` move).
+  A tab without a file that is set to `save` asks for its name first; Cancel
+  on that prompt ends the quit and leaves the other tabs as they are. The
+  dialog also notes the tabs with a request or a session still running: they
+  stop when Sendito quits. `Enter` closes the tabs, `Esc` stays; a click on
+  the backdrop does nothing.
+* **Changes from other programs**: every 2 seconds Sendito looks at the
+  request files, the config files and the themes. A request file that
+  changed reloads in a tab without edits (its response stays); a tab with
+  edits keeps them and the status line says that its file changed, once:
+  `:revert` loads the file again (a dirty tab asks first) and `Ctrl+S`
+  overwrites it. A file that is gone is reported the same way; a file that
+  does not parse says why. A config change applies live (key bindings, vim
+  mode, theme, collection name and ignore list); a new theme file appears
+  in the theme list.
 * **History** (`.sendito/history.jsonl`, gitignored): one JSON object per sent
   request, the request as written with `{{variables}}`, trimmed at
   `[history] max_entries` (default 10 000) plus 10 % slack. An HTTP entry
@@ -879,9 +899,12 @@ Import gaps are listed in [DEBT.md](DEBT.md).
 ## TUI
 
 * **Top bar**: the brand, the open requests as tabs (`●` unsaved, a spinner
-  while running, `+` new), the environment chip and `F1 help`. The
-  environment chip is coloured by name: `prod`/`live` red,
-  `staging`/`qa`/`test`/`uat` yellow, `local`/`dev` green.
+  while running, `+` new), the environment chip, `F1 help`, `Ctrl+P menu`
+  and `Ctrl+Q quit`. The environment chip is coloured by name: `prod`/`live`
+  red, `staging`/`qa`/`test`/`uat` yellow, `local`/`dev` green. Each key cap
+  is a button; a click on `menu` opens the command palette and a click on
+  `quit` quits (it asks when a tab has unsaved changes). On a narrow bar the
+  `quit` key drops out first, then `menu`.
 * **URL card**: above both panes, a bordered card in the colour of the request
   kind (the HTTP method, or gRPC/WebSocket/MCP). The title names the protocol
   (`HTTP`, `GRPC`, `WS`, `MCP`), with
@@ -928,6 +951,8 @@ Import gaps are listed in [DEBT.md](DEBT.md).
 * **Pinned tabs**: `Ctrl+W P` pins or unpins the current tab. Pinned tabs stay
   before the other tabs and show `◆` before the method; new tabs open after
   them. A pinned tab closes like any other. The pin stays after a restart.
+  `Alt+Left` goes back to the tabs you visited and `Alt+Right` forward, as in
+  a browser; opening another tab from the way back drops the way ahead.
 * **Request tabs**: HTTP
   `Params · Headers · Body · Auth · Scripts · Options · Docs`; gRPC
   `Message · Metadata · Auth · Scripts · Options · Docs`; MCP
@@ -1031,6 +1056,22 @@ Import gaps are listed in [DEBT.md](DEBT.md).
   nothing runs), in groups (Request, Tabs, Focus & layout, Open, App). It
   comes from the keymap, so your overrides show. Press a key or click an
   entry to run it; `Esc` or a click elsewhere closes it.
+* **Search request history**: Press `/` in History to filter its entries.
+  Type `@history` in the command palette to search and open an entry without resending it.
+* **Inspect a response value**: Press `v` in Body or Headers to open the value at the cursor.
+  Press `y` to copy it. Press `f` to switch between raw and formatted JSON.
+* **Snippets**: Open the palette and type `@snippet` to search saved snippets.
+  Choose one to insert it into the focused text field. Use `Tab` and
+  `Shift+Tab` to move between numbered fields. See [Snippets](../FORMAT.md#snippets).
+* **Find and replace** in a multi-line editor (the body, a GraphQL query, a
+  Lua script, a message): `Ctrl+F`, or `/` in vim normal mode, opens a bar
+  under the editor. Typing selects the first match from the cursor and the
+  bar counts the matches; every match is marked in the text. `Enter` and
+  `Shift+Enter` go to the next and the previous match, `Alt+C` matches the
+  case, `Ctrl+R` shows the replacement field (`Tab` moves between the two
+  fields), `Alt+R` replaces the match under the cursor and `Alt+A` every
+  match, as one undo step. `Esc` closes the bar; the cursor stays on the
+  match. The response viewer keeps its own search.
 * **Overlays** over a dimmed backdrop: command palette, help, settings,
   confirm questions, prompts, fuzzy
   pickers (environment, method, gRPC service/method, MCP server/tool, move-to-
@@ -1038,7 +1079,9 @@ Import gaps are listed in [DEBT.md](DEBT.md).
   editor, the MCP servers, OAuth and keymap editors, the import dialog and the
   report dialog. With a filter typed, a picker's title says how many items
   match ("2 of 8") and the matched letters are marked; the environment picker
-  shows how many variables each environment has.
+  shows how many variables each environment has. A confirm question puts the
+  focus on its neutral button (Cancel, Keep editing), so `Enter` steps back
+  and an arrow key first reaches the other choices.
 * **Name prompts** (new request, new folder, save, rename) show the file the
   name creates (`→ Orders/get order.toml`) and say at once when the name is
   not valid or already taken. A choice row whose options fit shows them all
@@ -1058,9 +1101,15 @@ Import gaps are listed in [DEBT.md](DEBT.md).
 
 **Command palette** (`Ctrl+P` or `:`): actions with their keys, all requests,
 all environments, every setting ("Setting: …" with its value; Enter opens the
-settings dialog on that row) and the `:commands`. The search finds commands
+settings dialog on that row), a "Help: <page>" row per page of the help (a
+word of the page text finds the row; Enter opens the page) and the
+`:commands`. The search finds commands
 without the `:`; a command that needs an argument puts `:<command> ` in the
 input and waits for it. Rows that hold the typed text as written come first.
+The help comes first; while a request runs, cancel comes next; then the
+commands of the focused pane and the rest by `Ctrl+W` group. The actions that
+do nothing now (send without a request, save for a clean request) come last,
+dim, and `Enter` on one of them closes the palette and says why.
 
 | Command | Does |
 |---|---|
@@ -1095,7 +1144,10 @@ input and waits for it. Rows that hold the typed text as written come first.
 **Mouse**: click to focus, select rows, switch and close tabs (middle-click
 closes too) and press buttons; double-click opens a request; drag a tree item
 onto a folder to move it; drag pane borders to resize; the wheel scrolls the
-pane under the pointer. Inside a dialog, clicks act inside it: fields take the
+pane under the pointer, Shift with the wheel (or the horizontal wheel)
+scrolls the response sideways while it does not wrap, and the scrollbars of
+the tree and of the response drag with the pointer (a click on the track pages
+towards the click). Inside a dialog, clicks act inside it: fields take the
 caret, list rows and buttons act, and its own frame is inert; the wheel acts
 only while the pointer is over the dialog. A click truly outside closes it,
 except confirmations and the environment, MCP, OAuth and keymap editors,
@@ -1115,6 +1167,8 @@ Over a dialog, the menu lists the commands of the dialog (save, new, delete,
 ...); over the palette, a picker or the help, the right click does nothing.
 Outside a pane, it opens the palette. A command that no longer applies when it
 is chosen (the focus moved) is refused with a reason.
+`Ctrl+W Space` opens the same menu for the focused pane, at the top left of
+the pane.
 
 **Vim mode** (`[ui] vim_mode` or Settings): modal editors (normal / insert /
 visual / visual-line) with `hjkl`, `w b e`, `0 ^ $`, `gg G`,
@@ -1179,6 +1233,7 @@ their own.
 | History entries kept | `history.max_entries` | The oldest entries go first (1 or more) |
 | History response body | `history.max_body_kb` | KB of each HTTP response body kept with its entry; `0` keeps no response (default 1024) |
 | Watch interval | `ui.watch_interval_s` | Default seconds between watch re-sends (1 or more) |
+| Bell after | `ui.bell_after_s` | The terminal bell rings when a request runs for this many seconds, once per request; 0 turns it off |
 | Stream messages kept | `ui.stream_messages_kept` | Messages a gRPC or WebSocket stream keeps in the response; the oldest go first, the counts and sizes still cover all (1 or more, default 10000) |
 | HTTP request timeout | `http.timeout_ms` | When a request sets none (1 or more) |
 | gRPC deadline | `grpc.deadline_ms` | When a request sets none; 0 = none |
@@ -1328,8 +1383,8 @@ the tools and their arguments are in [CLI.md](CLI.md#sendito-serve-path).
 
 ## Themes and icons
 
-33 built-in themes: `auto`, `dusk`, `daylight`, `ember`, `linen`, `contrast`
-and `ansi` (the terminal's own 16 colors); 18 themes after popular editor
+34 built-in themes: `auto`, `dusk`, `daylight`, `ember`, `linen`, `contrast`,
+`contrast-light`, and `ansi` (the terminal's own 16 colors); 18 themes after popular editor
 themes (`dracula`, `monokai`, `nord`, `gruvbox`, `catppuccin`, `tokyo-night`,
 `solarized-light`, `github-light` and more); and 8 solid-color themes with a
 solid selection bar and heavy focus borders (`turbo`, `phosphor`, `amber`,
@@ -1345,6 +1400,8 @@ Terminals without 24-bit color get the nearest of 256.
   `sendito theme print <name>` prints a complete file to start from;
   `:theme <name>` applies one (the palette lists the matching names as you
   type), `:theme reload` re-reads the files.
+* `:theme new [base]` opens the theme editor. Change a color to preview it.
+  Save to the project or global theme directory. `Esc` restores the active theme.
 * `:theme`, or Space on the Theme row of Settings, opens the list of themes
   with a live preview: the screen takes each theme as you move to it, Enter
   keeps it and Esc goes back to the theme in use. Each name shows its kind

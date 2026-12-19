@@ -14,6 +14,9 @@ pub fn setting_note(id: SettingId) -> &'static str {
         SettingId::WatchInterval => {
             "The :watch command re-sends the active request every this many seconds."
         }
+        SettingId::BellAfter => {
+            "The terminal bell rings when a request runs for this many seconds. 0 turns it off."
+        }
         SettingId::StreamKept => {
             "A gRPC, WebSocket or SSE stream keeps this many messages; the oldest go first."
         }
@@ -99,6 +102,8 @@ impl App {
             SettingId::CookieJar => on(c.http.cookie_jar),
             SettingId::Hints => c.ui.hints.clone(),
             SettingId::WatchInterval => format!("{raw} s"),
+            SettingId::BellAfter if raw == "0" => "off".into(),
+            SettingId::BellAfter => format!("{raw} s"),
             SettingId::McpIdle if raw == "0" => "none".into(),
             SettingId::McpIdle => format!("{raw} s"),
             SettingId::MaxBody => format!("{raw} MB"),
@@ -144,6 +149,7 @@ impl App {
             SettingId::HistoryMax => c.history.max_entries.to_string(),
             SettingId::HistoryBody => c.history.max_body_kb.to_string(),
             SettingId::WatchInterval => c.ui.watch_interval_s.to_string(),
+            SettingId::BellAfter => c.ui.bell_after_s.to_string(),
             SettingId::StreamKept => c.ui.stream_messages_kept.to_string(),
             SettingId::HttpTimeout => format_ms(c.http.timeout_ms),
             SettingId::GrpcDeadline => format_ms(c.grpc.deadline_ms),
@@ -192,6 +198,7 @@ impl App {
             self.set_status(format!("could not write settings: {e}"), StatusKind::Error);
             return false;
         }
+        self.refresh_stamps();
         let project = self.project_config_path();
         if path != project && sendito_store::config::has_value(&project, section, key) {
             self.set_status(
@@ -275,6 +282,7 @@ impl App {
             SettingId::HistoryMax => c.history.max_entries = num as usize,
             SettingId::HistoryBody => c.history.max_body_kb = num as usize,
             SettingId::WatchInterval => c.ui.watch_interval_s = num,
+            SettingId::BellAfter => c.ui.bell_after_s = num,
             SettingId::StreamKept => c.ui.stream_messages_kept = num as usize,
             SettingId::HttpTimeout => c.http.timeout_ms = num,
             SettingId::GrpcDeadline => c.grpc.deadline_ms = num,
@@ -436,7 +444,13 @@ impl App {
     /// `:theme <name|reload>` (`:theme` alone opens the picker).
     pub(super) fn theme_command(&mut self, arg: &str) {
         let names = self.themes.names();
-        if arg == "reload" {
+        if arg == "new" || arg.starts_with("new ") {
+            let base = arg
+                .strip_prefix("new ")
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            self.open_theme_editor(base);
+        } else if arg == "reload" {
             self.reload_themes();
         } else if let Some(n) = names.iter().find(|n| n.eq_ignore_ascii_case(arg)).cloned() {
             self.apply_theme(&n);

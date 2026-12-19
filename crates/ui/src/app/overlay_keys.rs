@@ -38,6 +38,8 @@ impl App {
             Overlay::Help(h) => self.help_key(h, key),
             Overlay::Settings(v) => self.settings_key(v, key),
             Overlay::Confirm(c) => self.confirm_key(c, key),
+            Overlay::DirtyTabs(d) => self.dirty_tabs_key(d, key),
+            Overlay::ThemeEditor(e) => self.theme_editor_key(e, key),
             Overlay::Picker(p) => self.picker_key(p, key),
             Overlay::Palette(p) => self.palette_key(p, key),
             Overlay::Prompt(p) => self.prompt_key(p, key),
@@ -55,6 +57,15 @@ impl App {
                     self.set_status(m, StatusKind::Ok);
                 }
                 false
+            }
+            KeyCode::Char('f') if r.value_preview && r.viewer.doc.is_json() => {
+                let mode = if r.viewer.mode == ViewMode::Pretty {
+                    ViewMode::Raw
+                } else {
+                    ViewMode::Pretty
+                };
+                r.viewer.set_mode(mode);
+                true
             }
             KeyCode::Char('y') => {
                 self.clipboard.set(r.copy_text.clone(), false);
@@ -247,6 +258,49 @@ impl App {
         }
     }
 
+    /// Keys of the "Close tabs?" dialog. Returns whether it stays open.
+    pub(super) fn dirty_tabs_key(&mut self, d: &mut DirtyTabs, key: KeyEvent) -> bool {
+        let last = d.rows.len().saturating_sub(1);
+        let choice = |d: &mut DirtyTabs, c: TabChoice| {
+            if let Some(r) = d.rows.get_mut(d.sel) {
+                r.1 = c;
+            }
+        };
+        // `Ctrl+S` confirms; the letters work without a modifier only, so
+        // `Ctrl+D` does not discard.
+        let plain = key
+            .modifiers
+            .intersection(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            .is_empty();
+        if self.dialog_action(&key) == Some(Action::DialogConfirm)
+            || matches!(key.code, KeyCode::Enter if plain)
+        {
+            let rows = std::mem::take(&mut d.rows);
+            self.close_dirty_tabs(rows);
+            return false;
+        }
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') if plain => d.sel = d.sel.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') if plain => d.sel = (d.sel + 1).min(last),
+            KeyCode::Char('s') if plain => choice(d, TabChoice::Save),
+            KeyCode::Char('d') if plain => choice(d, TabChoice::Discard),
+            KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') if plain => {
+                if let Some(r) = d.rows.get_mut(d.sel) {
+                    r.1 = match r.1 {
+                        TabChoice::Save => TabChoice::Discard,
+                        TabChoice::Discard => TabChoice::Save,
+                    };
+                }
+            }
+            KeyCode::Esc => {
+                self.set_status("staying: nothing was saved or discarded", StatusKind::Info);
+                return false;
+            }
+            _ => {}
+        }
+        true
+    }
+
     pub(super) fn picker_key(&mut self, p: &mut Picker, key: KeyEvent) -> bool {
         let keep = {
             let vis = p.visible();
@@ -261,6 +315,7 @@ impl App {
                         }
                         // The preview goes; the theme in use comes back.
                         PickAction::EnvTheme => self.close_env_theme_picker(None),
+                        PickAction::ThemeSave => self.overlay = self.parked_dialog.take(),
                         PickAction::Theme { settings } => {
                             let in_use = self.theme_name.clone();
                             self.show_theme(&in_use);
@@ -286,6 +341,9 @@ impl App {
                 }
                 KeyCode::PageDown => {
                     p.sel = crate::list::page(p.sel, 1, 10, vis.len());
+                    true
+                }
+                KeyCode::Enter if p.action == PickAction::ThemeSave && p.selected().is_none() => {
                     true
                 }
                 KeyCode::Enter => {
@@ -384,15 +442,31 @@ impl App {
                     }
                     if let Some(i) = vis.get(p.sel) {
                         let item = p.items[*i].0.clone();
+                        let inert = p.inert.contains(i);
                         match item {
+                            PaletteItem::Action(a) if inert => {
+                                // A dim row does nothing: say so and close.
+                                self.set_status(
+                                    format!("{} does not apply now.", a.description()),
+                                    StatusKind::Warn,
+                                );
+                            }
                             PaletteItem::Action(a) => self.dispatch(a),
                             PaletteItem::Open(rel) => {
                                 self.tree.select_rel(&rel);
                                 self.open_request(&rel);
                             }
+                            PaletteItem::History { index, ts, target } => {
+                                self.open_history_entry(index, &ts, &target)
+                            }
+                            PaletteItem::Snippet(body) => self.insert_snippet(&body),
                             PaletteItem::Env(e) => self.set_env(e),
                             PaletteItem::Theme(n) => self.theme_command(&n),
                             PaletteItem::Setting(id) => self.open_settings(id),
+                            PaletteItem::Help(page) => {
+                                let name = p.help[page].0.clone();
+                                self.open_help_at(&name);
+                            }
                             PaletteItem::Command(c, _) => {
                                 // A command that needs an argument waits for it.
                                 let (base, needs_arg) = command_base(c);
@@ -461,6 +535,9 @@ impl App {
                 // editor, which is parked behind it: cancelling returns
                 // to the editor with its changes intact.
                 KeyCode::Esc => {
+                    if let PromptAction::SaveAs { closing: true, .. } = p.action {
+                        self.closing = None;
+                    }
                     if matches!(p.action, PromptAction::NewEnv)
                         && let Some(ed) = self.parked_env.take()
                     {
@@ -543,13 +620,12 @@ impl App {
                     // Keep the editor open behind the confirm dialog.
                     let ed = std::mem::take(e);
                     self.parked_env = Some(ed);
-                    self.overlay = Some(Overlay::Confirm(Confirm {
-                        title: "Unsaved environment changes".into(),
-                        message: "Save the changes to this environment?".into(),
-                        buttons: vec!["Save".into(), "Discard".into(), "Cancel".into()],
-                        sel: 0,
-                        action: ConfirmAction::EnvClose,
-                    }));
+                    self.overlay = Some(Overlay::Confirm(Confirm::new(
+                        "Unsaved environment changes",
+                        "Save the changes to this environment?",
+                        vec!["Save".into(), "Discard".into(), "Cancel".into()],
+                        ConfirmAction::EnvClose,
+                    )));
                     return false;
                 }
                 return false;

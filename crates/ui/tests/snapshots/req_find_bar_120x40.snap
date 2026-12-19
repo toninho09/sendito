@@ -1,0 +1,21 @@
+---
+source: crates/ui/tests/snapshots.rs
+expression: screen
+---
+╭─ Params  Headers  Body  Auth  Scripts 1  Options  Docs ────────────────────────────────╮
+│ Section        Pre-request: Lua script ▾  Enter to switch                              │
+│   1 print(1) print(2)                                                                  │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│  find: print  2 matches  Alt+C case  Enter next                                        │
+│  with: log  Alt+R this  Alt+A all  Tab query                                           │
+╰─ health ───────────────────────────────────────────────────────────────── Ln 1, Col 6 ─╯

@@ -50,6 +50,7 @@ const MENU_EXCLUDED: &[Action] = &[
     Action::Paste,
     Action::NextCell,
     Action::Complete,
+    Action::PaneMenu,
     Action::JqComplete,
     Action::JqHistoryPrev,
     Action::JqHistoryNext,
@@ -145,6 +146,7 @@ impl App {
             PickValue => tab.is_some_and(|t| {
                 t.ed.kind == Kind::Mcp || t.current_field() == Some(Field::AuthOAuthName)
             }),
+            InspectValue => tab.is_some_and(|t| t.response.is_some() && t.resp_tab < 2),
             // The response viewer needs a response.
             ViewPretty | ViewRaw | ViewHex | Search | Filter | FilterHere | CopyPath
             | PrevMessage | NextMessage | SearchNext | SearchPrev | FoldToggle | FoldAll
@@ -156,7 +158,7 @@ impl App {
     }
 
     /// The keymap contexts of the focus and the first that is not `Global`.
-    fn menu_contexts(&mut self) -> (Vec<Ctx>, Ctx) {
+    pub(super) fn menu_contexts(&mut self) -> (Vec<Ctx>, Ctx) {
         let ctxs = self.contexts();
         let own = ctxs
             .iter()
@@ -272,6 +274,13 @@ impl App {
                 Some(("Key bindings".into(), vec![(Action::DialogConfirm, "save")]))
             }
             Overlay::Prompt(p) => Some((p.title.clone(), vec![(Action::DialogConfirm, "confirm")])),
+            Overlay::ThemeEditor(_) => {
+                Some(("Theme editor".into(), vec![(Action::DialogConfirm, "save")]))
+            }
+            Overlay::DirtyTabs(_) => Some((
+                "Close tabs?".into(),
+                vec![(Action::DialogConfirm, "close tabs")],
+            )),
             Overlay::Import(_) => Some(("Import".into(), vec![(Action::DialogConfirm, "import")])),
             Overlay::Palette(_)
             | Overlay::Help(_)
@@ -280,6 +289,25 @@ impl App {
             | Overlay::Picker(_)
             | Overlay::Report(_) => None,
         }
+    }
+
+    /// Opens the menu of the focused pane at the top left of the pane
+    /// (`Ctrl+W Space`), for the keyboard. Returns false when the pane has no
+    /// command.
+    pub(super) fn open_pane_menu_at_focus(&mut self) -> bool {
+        if self.overlay.is_some() {
+            return false;
+        }
+        let r = match self.focus {
+            Focus::Sidebar | Focus::Filter => self.areas.tree,
+            Focus::Bar(_) | Focus::ReqTabs | Focus::ReqBody => self.areas.request,
+            Focus::RespTabs | Focus::RespBody | Focus::RespQuery => self.areas.response,
+        };
+        let opened = self.open_pane_menu((r.x, r.y));
+        if !opened {
+            self.set_status("This pane has no command now.", StatusKind::Info);
+        }
+        opened
     }
 
     /// Opens the menu of the open dialog at the pointer. Returns false when

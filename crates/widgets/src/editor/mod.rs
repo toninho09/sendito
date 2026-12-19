@@ -12,8 +12,11 @@ use crate::theme::Theme;
 
 mod conventional;
 mod render;
+mod search;
+mod snippet;
 mod vim;
 pub use render::*;
+pub use search::SearchBar;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VimMode {
@@ -118,6 +121,9 @@ pub struct TextEditor {
     pub gutter: bool,
     /// Width of the gutter in the last frame (clicks are shifted by it).
     last_gutter: u16,
+    /// The search and replace bar, open in a multi-line editor (`Ctrl+F`).
+    pub search: Option<Box<SearchBar>>,
+    snippet: Option<Box<snippet::SnippetFields>>,
 }
 
 fn char_to_byte(s: &str, col: usize) -> usize {
@@ -168,6 +174,8 @@ impl TextEditor {
             last_size: (0, 0),
             gutter: false,
             last_gutter: 0,
+            search: None,
+            snippet: None,
         };
         e.set_text(text);
         e
@@ -217,6 +225,7 @@ impl TextEditor {
 
     /// Replaces the content, keeping the cursor in range. Clears history.
     pub fn set_text(&mut self, text: &str) {
+        self.snippet = None;
         let t = if self.single_line {
             text.replace(['\r', '\n'], "")
         } else {
@@ -295,6 +304,7 @@ impl TextEditor {
     }
 
     pub fn undo(&mut self) -> bool {
+        self.snippet = None;
         if let Some(s) = self.undo.pop() {
             self.redo.push(Snapshot {
                 lines: std::mem::take(&mut self.lines),
@@ -312,6 +322,7 @@ impl TextEditor {
     }
 
     pub fn redo(&mut self) -> bool {
+        self.snippet = None;
         if let Some(s) = self.redo.pop() {
             self.undo.push(Snapshot {
                 lines: std::mem::take(&mut self.lines),
@@ -413,9 +424,13 @@ impl TextEditor {
             return;
         }
         let text = self.normalize(text);
+        let fields = self.snippet.take().map(|f| (f, self.text()));
         self.snapshot();
         self.delete_selection();
         self.put_at_cursor(&text);
+        if let Some((fields, before)) = fields {
+            self.update_snippet(*fields, &before);
+        }
     }
 
     /// Folds newlines to spaces in single-line editors (and CRLF to LF otherwise).
@@ -469,6 +484,7 @@ impl TextEditor {
         };
         let text = self.normalize(text);
         self.snapshot();
+        self.snippet = None;
         self.delete_range(start, end);
         self.put_at_cursor(&text);
     }
@@ -762,10 +778,42 @@ impl TextEditor {
 
     /// Handles a key. `vim` selects modal editing.
     pub fn handle_key(&mut self, key: &KeyEvent, vim: bool, cb: &mut Clipboard) -> Outcome {
-        if vim && self.vim != VimMode::Insert {
-            return self.handle_vim(key, cb);
+        if self.search.is_some() {
+            return self.handle_search_key(key, cb);
         }
-        self.handle_conventional(key, vim, cb)
+        let plain = !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT);
+        let find = key.code == KeyCode::Char('f')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT);
+        let slash = vim
+            && self.vim == VimMode::Normal
+            && plain
+            && key.code == KeyCode::Char('/')
+            && self.pending.is_empty();
+        if !self.single_line && (find || slash) {
+            self.snippet = None;
+            self.open_search();
+            return Outcome::Handled;
+        }
+        if self.snippet_key(key) {
+            return Outcome::Handled;
+        }
+        let fields = self.snippet.take().map(|f| (f, self.text()));
+        let outcome = if vim && self.vim != VimMode::Insert {
+            self.handle_vim(key, cb)
+        } else {
+            self.handle_conventional(key, vim, cb)
+        };
+        if let Some((fields, before)) = fields {
+            let undo = key.modifiers.contains(KeyModifiers::CONTROL)
+                && matches!(key.code, KeyCode::Char('z' | 'y'));
+            if !undo {
+                self.update_snippet(*fields, &before);
+            }
+        }
+        outcome
     }
 }
 

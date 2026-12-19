@@ -83,6 +83,8 @@ actions! {
     CloseTab => "close_tab", "Close the current tab";
     NextTab => "next_tab", "Next open request tab";
     PrevTab => "prev_tab", "Previous open request tab";
+    TabBack => "tab_back", "Go back to the tab you were on before";
+    TabForward => "tab_forward", "Go forward to the tab you came back from";
     TogglePin => "toggle_pin", "Pin or unpin the current tab (pinned tabs stay first)";
     FocusLeft => "focus_left", "Focus the pane to the left";
     FocusDown => "focus_down", "Focus the pane below";
@@ -100,6 +102,7 @@ actions! {
     SubTab6 => "subtab_6", "Jump to tab 6 of the focused pane";
     Palette => "palette", "Open the command palette";
     Help => "help", "Open the help: guide, tutorials, keys and functions";
+    PaneMenu => "pane_menu", "Open the commands of the focused pane in a menu (the menu of the right button)";
     Settings => "settings", "Open settings";
     SelectEnv => "select_env", "Choose the active environment";
     ManageEnvs => "manage_envs", "Edit environments and their variables";
@@ -142,6 +145,7 @@ actions! {
     Search => "search", "Search in the response";
     Filter => "filter", "Filter the response body with a jq expression";
     FilterHere => "filter_here", "Filter the body to the JSON value at the cursor";
+    InspectValue => "inspect_value", "Inspect the response value at the cursor";
     CopyPath => "copy_path", "Copy the jq path of the JSON value at the cursor";
     PrevMessage => "prev_message", "Show the previous message of a stream";
     NextMessage => "next_message", "Show the next message of a stream (the last one follows new ones)";
@@ -375,6 +379,8 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (CloseTab, Global, Both, &["ctrl+w c"]),
         (NextTab, Global, Both, &["ctrl+w n", "ctrl+pagedown"]),
         (PrevTab, Global, Both, &["ctrl+w p", "ctrl+pageup"]),
+        (TabBack, Global, Both, &["alt+left"]),
+        (TabForward, Global, Both, &["alt+right"]),
         (TogglePin, Global, Both, &["ctrl+w P"]),
         (ToggleFavorite, Global, Both, &["ctrl+w F"]),
         (FocusLeft, Global, Both, &["ctrl+w h", "ctrl+w left"]),
@@ -393,6 +399,7 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (SubTab6, Global, Both, &["alt+6"]),
         (Palette, Global, Both, &["ctrl+p"]),
         (Help, Global, Both, &["f1", "ctrl+w ?"]),
+        (PaneMenu, Global, Both, &["ctrl+w space"]),
         (Settings, Global, Both, &["ctrl+w ,"]),
         (SelectEnv, Global, Both, &["f4", "ctrl+w v"]),
         (ManageEnvs, Global, Both, &["ctrl+w V"]),
@@ -459,6 +466,7 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (Filter, Response, Vim, &["J"]),
         (FilterHere, Response, Both, &["f"]),
         (CopyPath, Response, Both, &["Y"]),
+        (InspectValue, Response, Both, &["v"]),
         (PrevMessage, Response, Both, &["["]),
         (NextMessage, Response, Both, &["]"]),
         (SearchNext, Response, Both, &["n", "f3"]),
@@ -810,6 +818,7 @@ pub fn menu_entry(a: Action) -> (MenuGroup, &'static str) {
         NewMqttRequest => (G::Tabs, "new MQTT"),
         NewMcpRequest => (G::Tabs, "new MCP"),
         NextTab | PrevTab => (G::Tabs, "next / previous"),
+        TabBack | TabForward => (G::Tabs, "back / forward"),
         CloseTab => (G::Tabs, "close"),
         TogglePin => (G::Tabs, "pin"),
         ToggleFavorite => (G::Request, "favorite"),
@@ -827,6 +836,7 @@ pub fn menu_entry(a: Action) -> (MenuGroup, &'static str) {
         Import => (G::Open, "import"),
         Settings => (G::App, "settings"),
         Help => (G::App, HELP_LABEL),
+        PaneMenu => (G::App, "pane commands"),
         Quit => (G::App, "quit"),
         // The commands of the panes and the dialogs: they have no Ctrl+W key,
         // so the Ctrl+W menu never lists them. The menu of the right button does.
@@ -871,6 +881,9 @@ pub fn menu_entry(a: Action) -> (MenuGroup, &'static str) {
 /// The label of the help key in the footer, the top bar and the Ctrl+W menu.
 pub const HELP_LABEL: &str = "help";
 
+/// The label of the menu key (`Ctrl+P`) in the top bar.
+pub const MENU_LABEL: &str = "menu";
+
 /// Keys handled directly by widgets (not remappable), documented in help and KEYMAP.md.
 pub const FIXED_KEYS: &[(&str, &str, &str)] = &[
     (
@@ -897,7 +910,12 @@ pub const FIXED_KEYS: &[(&str, &str, &str)] = &[
     (
         "Text editing",
         "Esc",
-        "Leave the editor (focus goes to the tab bar)",
+        "Leave the editor (focus goes to the tab bar); in the find bar, close it",
+    ),
+    (
+        "Text editing",
+        "Ctrl+F",
+        "Find and replace in a multi-line editor (the body, a script): the query with its match count; Enter next, Shift+Enter previous, Alt+C match case, Ctrl+R show the replace field, Alt+R / Alt+A replace this / all matches",
     ),
     (
         "Text editing",
@@ -929,6 +947,11 @@ pub const FIXED_KEYS: &[(&str, &str, &str)] = &[
         "History (sidebar)",
         "Ctrl+Enter / F5",
         "Resend the entry (opens a copy and sends it)",
+    ),
+    (
+        "History (sidebar)",
+        "/",
+        "Filter history by method, status, name, target or environment",
     ),
     ("History (sidebar)", "s", "Save the entry to the tree"),
     ("History (sidebar)", "F7", "Back to the tree"),
@@ -982,7 +1005,11 @@ pub const FIXED_KEYS: &[(&str, &str, &str)] = &[
     ),
     ("Vim mode", "v  V", "Visual / visual line; then d, y, c"),
     ("Vim mode", ":", "Command palette in command mode"),
-    ("Vim mode", "/", "Search (response) or filter (tree)"),
+    (
+        "Vim mode",
+        "/",
+        "Search in the response or in a multi-line editor, or filter the tree",
+    ),
     (
         "Mouse",
         "Click",
@@ -997,10 +1024,20 @@ pub const FIXED_KEYS: &[(&str, &str, &str)] = &[
     ("Mouse", "Drag a tree item onto a folder", "Move it"),
     (
         "Mouse",
+        "Drag a scrollbar thumb",
+        "Scroll the sidebar tree or the response; a click on the track pages",
+    ),
+    (
+        "Mouse",
         "Drag a pane border",
         "Resize the sidebar or the request/response split",
     ),
     ("Mouse", "Wheel", "Scroll the pane under the pointer"),
+    (
+        "Mouse",
+        "Shift+Wheel, horizontal wheel",
+        "Scroll the response sideways (while it does not wrap)",
+    ),
 ];
 
 /// Symbols used on screen, listed in the help and KEYMAP.md.

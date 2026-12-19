@@ -211,6 +211,7 @@ Every file here is documented in
 | Environments, four secret sources, keychain, secret files | `crates/store/src/env.rs` | `EnvFile`, `VarSource`, `Envs`, `OsKeychain`, `MemoryKeychain` |
 | History (`history.jsonl`, masked, trimmed) | `crates/store/src/history.rs::append` | `load`, `clear`; HTTP responses in `history/`: `append_with_response`, `load_response` (written by `crates/pipeline/src/runner/record.rs::write_history`, shown by `crates/ui/src/app/history.rs`) |
 | Session restore (`session.toml`) | `crates/store/src/session.rs` | Open tabs, drafts, pinned tabs, layout, environment, favorites |
+| Files changed by other programs while Sendito runs | `crates/store/src/watch.rs` | `now` stamps the request files, the config files and the themes; `crates/ui/src/app/external_changes.rs` compares them every 2 s and reloads a clean tab, warns for a dirty one, applies a config change |
 | Cookie jar (RFC 6265, PSL, `0600`, cross-process lock) | `crates/store/src/cookies.rs` | `request`, `store_response`, `describe`, `delete`, `clear` |
 | Debug log (`--debug`, `:debug`): start, stop, one line per entry, panic hook | `crates/store/src/debug_log.rs` | `start`, `stop`, `log`, `install_panic_hook`; send lines from `crates/pipeline/src/runner/record.rs::log_send`, status lines from `crates/ui/src/app/mod.rs::set_status`, CLI lines from `src/cli/mod.rs::say` |
 | Durable writes and cross-process locks | `crates/store/src/fsio.rs` | `write_atomic`, `write_private`, `with_lock`, `with_dir_lock` |
@@ -269,11 +270,14 @@ the module for the surface you are changing.
 | Report, timing and header text | `crates/ui/src/app/text.rs` |
 | Help (F1): the groups and sections, the key and function tables, `{key:action}` in the prose, the `{options}` line that becomes the Options table | `crates/ui/src/app/help.rs::help_sections` (the `{options}` marker: `options_table`; `:help <word>` finds a section by name, then by text: `find_section`); the guide and tutorial texts in `crates/ui/src/help/` (a new tutorial is a `.txt` file and a row of `TUTORIAL_TEXTS`); the sidebar in `crates/ui/src/draw/overlay/palette.rs::draw_help` |
 | Overlay keys, dialog accept actions | `crates/ui/src/app/overlay_keys.rs`, `crates/ui/src/app/dialogs.rs` |
-| Mouse hits, wheel, drag, clicks | `crates/ui/src/app/mouse.rs` |
+| Mouse hits, wheel, drag, clicks, the scrollbars it drags | `crates/ui/src/app/mouse.rs` (the thumb geometry in `crates/ui/src/app/mod.rs::thumb`) |
+| Visited tabs: `Alt+Left` back, `Alt+Right` forward | `crates/ui/src/app/visited.rs` (every tab switch goes through `set_active`) |
 | Menu of the right button (commands of the pane or the dialog under the pointer) | `crates/ui/src/app/menu.rs` (the rows, the commands that apply, the keys, the stale-command check), `crates/ui/src/draw/menu.rs` (the box at the pointer), the short labels in `crates/ui/src/keymap.rs::menu_entry` |
 | Session bootstrap, `RunOptions`, scripted input for benches | `crates/ui/src/lib.rs` |
 | Open tab: editors per field, model ↔ widgets, response state, gRPC/MCP/WS session state | `crates/ui/src/tab/` (`fields.rs` field list, `editors.rs` model ↔ widgets, `response.rs` response state) |
-| Text editor: multi-line, selection, undo, clipboard, `{{var}}` and JSON highlighting, vim subset | `crates/widgets/src/editor/` (`conventional.rs`, `vim.rs`, `render.rs`) |
+| Snippet files and fields | `crates/store/src/snippets.rs`, `crates/widgets/src/editor/snippet.rs`, `crates/ui/src/app/commands.rs::insert_snippet` |
+| Theme editor | `crates/ui/src/overlay/theme_editor.rs`, `crates/ui/src/app/theme_editor.rs`, `crates/ui/src/draw/overlay/theme_editor.rs` |
+| Text editor: multi-line, selection, undo, clipboard, `{{var}}` and JSON highlighting, vim subset, find and replace | `crates/widgets/src/editor/` (`conventional.rs`, `vim.rs`, `search.rs`, `render.rs`) |
 | Editable tables (params, headers, form, multipart, scripts, metadata) | `crates/widgets/src/form.rs` |
 | Response viewer: pretty JSON, XML, HTML, YAML and CSV with folding, raw, hex, search, wrapping | `crates/ui/src/viewer.rs` (widget, colors per format in `pretty_spans`), `crates/pipeline/src/doc.rs` (document model) |
 | Completion popup logic (schema keys, methods, servers, tools) | `crates/ui/src/complete.rs` |

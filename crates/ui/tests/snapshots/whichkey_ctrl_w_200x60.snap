@@ -2,7 +2,7 @@
 source: crates/ui/tests/snapshots.rs
 expression: screen
 ---
- sendito   GET list users ×    +                                                                                                                                                   ● local ▾   F1  help
+ sendito   GET list users ×    +                                                                                                                     ● local ▾   F1  help   Ctrl+P  menu   Ctrl+Q  quit
 ╭ Requests  History ─────────╮╭ HTTP ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │▸ Orders/                   ││  GET    ▾  ▍{{base_url}}/users                                                                                                                             ▶ Send  ^⏎  │
 │▾ Users/                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -47,18 +47,18 @@ expression: screen
 │                            ││ 11         "active": true                                                                                                                                              │
 │                            ││ 12       },                                                                                                                                                            │
 │                            ││ 13 ▾     {                                                                                                                                                             │
-│                            ││ 14         "id": 2,                                    ╭─ ^W ─────────────────────────────────────────────────────────────────────────────────────────────────────────╮│
-│                            ││ 15         "name": "Bia",                              │                                                                                                              │
-│                            ││ 16         "email": "bia@example.com",                 │  Request              Tabs                   Focus & layout              Open                   App          │
-│                            ││ 17         "roles": [],                                │  e  send              t  new HTTP            h j k l  focus              v  environment         q  quit      │
-│                            ││ 18         "active": false,                            │  m  watch             g  new gRPC            w W  next / previous pane   V  edit environments   ?  help      │
-│                            ││ 19         "manager": null                             │  F  favorite          y  new WebSocket       ] [  pane tab               S  MCP servers         ,  settings  │
-│                            ││ 20       }                                             │  u  copy as curl      E  new SSE             b  sidebar                  r  history                          │
-│                            ││ 21     ],                                              │  f  format body       M  new MQTT            z  zoom                     i  import                           │
-│                            ││ 22     "count": 2,                                     │  O  edit in $EDITOR   a  new MCP             > <  sidebar width                                              │
-│                            ││ 23     "next": "/users?page=2"                         │  K  move to secret    c  close               + -  split height                                               │
-│                            ││ 24   }                                                 │  *  show secrets      n p  next / previous                                                                   │
-│                            ││                                                        │                       P  pin                                                                                 │
-│                            ││                                                        │                                                                                                              │
-╰─── 6 requests · 2 folders ─╯╰─ Pretty  Raw  Hex ─────────────────────────────────────╰───────────────────────────────────────────────────────────────────────────────────────────────── Esc cancel ─╯
+│                            ││ 14         "id": 2,                           ╭─ ^W ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│
+│                            ││ 15         "name": "Bia",                     │                                                                                                                       │
+│                            ││ 16         "email": "bia@example.com",        │  Request              Tabs                   Focus & layout              Open                   App                   │
+│                            ││ 17         "roles": [],                       │  e  send              t  new HTTP            h j k l  focus              v  environment         q  quit               │
+│                            ││ 18         "active": false,                   │  m  watch             g  new gRPC            w W  next / previous pane   V  edit environments   ?  help               │
+│                            ││ 19         "manager": null                    │  F  favorite          y  new WebSocket       ] [  pane tab               S  MCP servers         Space  pane commands  │
+│                            ││ 20       }                                    │  u  copy as curl      E  new SSE             b  sidebar                  r  history             ,  settings           │
+│                            ││ 21     ],                                     │  f  format body       M  new MQTT            z  zoom                     i  import                                    │
+│                            ││ 22     "count": 2,                            │  O  edit in $EDITOR   a  new MCP             > <  sidebar width                                                       │
+│                            ││ 23     "next": "/users?page=2"                │  K  move to secret    c  close               + -  split height                                                        │
+│                            ││ 24   }                                        │  *  show secrets      n p  next / previous                                                                            │
+│                            ││                                               │                       P  pin                                                                                          │
+│                            ││                                               │                                                                                                                       │
+╰─── 6 requests · 2 folders ─╯╰─ Pretty  Raw  Hex ────────────────────────────╰────────────────────────────────────────────────────────────────────────────────────────────────────────── Esc cancel ─╯
  demo                                                                                                                                                                                     ^W … next key

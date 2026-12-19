@@ -52,6 +52,138 @@ pub(super) fn draw_confirm(app: &mut App, buf: &mut Buffer, frame: Frame<'_>, c:
     );
 }
 
+/// The "Close tabs?" dialog: one row per tab with unsaved changes, its
+/// name, and `save` / `discard` at the right of the row (the chosen one in
+/// the accent colour). Both words take a click.
+pub(super) fn draw_dirty_tabs(
+    app: &mut App,
+    buf: &mut Buffer,
+    frame: Frame<'_>,
+    d: &mut DirtyTabs,
+) {
+    let theme = frame.theme;
+    let n = d.rows.len();
+    let live = app.tabs.iter().filter(|t| t.running.is_some()).count();
+    // The rows scroll when they do not fit; the title, the message, the key
+    // line and the buttons always show.
+    let room = frame.body.height.saturating_sub(10).max(1);
+    let rows_h = room.min(n.max(1) as u16);
+    // The note about the tabs that still run takes one line, when there is one.
+    let note = u16::from(live > 0);
+    let h = rows_h + 7 + note;
+    let (_, inner) = shell(app, buf, frame.body, 64, h, "Close tabs?", theme);
+    let tw = inner.width.saturating_sub(4);
+    let count = |n: usize, what: &str| {
+        if n == 1 {
+            format!("1 tab has {what}")
+        } else {
+            format!("{n} tabs have {what}")
+        }
+    };
+    put(
+        buf,
+        inner.x + 2,
+        inner.y + 1,
+        &format!(
+            "{}. Choose what happens to each.",
+            count(n, "unsaved changes")
+        ),
+        tw,
+        frame.text,
+    );
+    if live > 0 {
+        put(
+            buf,
+            inner.x + 2,
+            inner.y + 2,
+            &format!(
+                "{}; they stop here.",
+                count(live, "a request or session still running")
+            ),
+            tw,
+            theme.dialog_dim(),
+        );
+    }
+    let first = (d.sel + 1).saturating_sub(rows_h as usize);
+    let cw = "discard".width() as u16;
+    for (row, i) in (first..n).take(rows_h as usize).enumerate() {
+        let (id, chosen) = d.rows[i];
+        let y = inner.y + 3 + note + row as u16;
+        let rr = Rect::new(inner.x + 1, y, inner.width.saturating_sub(2), 1);
+        let state = match i {
+            i if i == d.sel => RowState::Selected,
+            _ if hovered(app, rr) => RowState::Hover,
+            _ => RowState::Plain,
+        };
+        let base = fill_row(buf, rr, state, frame.text, theme);
+        let (name, note) = match app.tabs.iter().find(|t| t.id == id) {
+            Some(t) => (
+                t.title(),
+                if t.path.is_none() && t.folder.is_none() {
+                    " (no file: asks for a name)"
+                } else {
+                    ""
+                },
+            ),
+            None => (String::new(), ""),
+        };
+        let dx = rr.x + rr.width.saturating_sub(cw + 1);
+        let sx = dx.saturating_sub(cw + 2);
+        // Before the choices: the hits are read from the last one, so the
+        // words win over the row they are in.
+        app.hits.push((rr, Hit::Overlay(OverlayHit::DirtyRow(i))));
+        put(
+            buf,
+            rr.x + 2,
+            y,
+            &truncate(
+                &format!("{name}{note}"),
+                sx.saturating_sub(rr.x + 4) as usize,
+            ),
+            sx.saturating_sub(rr.x + 3),
+            base,
+        );
+        for (x, c) in [(sx, TabChoice::Save), (dx, TabChoice::Discard)] {
+            let st = if c == chosen {
+                theme.bold(theme.dialog_accent())
+            } else {
+                theme.dialog_dim()
+            };
+            put(buf, x, y, choice_name(c), cw, st);
+            app.hits.push((
+                Rect::new(x, y, cw, 1),
+                Hit::Overlay(OverlayHit::DirtyChoice { row: i, choice: c }),
+            ));
+        }
+    }
+    let ky = inner.y + inner.height.saturating_sub(2);
+    put(
+        buf,
+        inner.x + 2,
+        ky,
+        "↑↓ row · ←→, s save · d discard",
+        tw,
+        theme.dialog_dim(),
+    );
+    let labels = ["Close tabs (Enter)", "Cancel (Esc)"];
+    buttons(
+        app,
+        buf,
+        inset(inner, 2, 0),
+        &labels,
+        None,
+        &|i| OverlayHit::Button(i),
+        theme,
+    );
+}
+
+fn choice_name(c: TabChoice) -> &'static str {
+    match c {
+        TabChoice::Save => "save",
+        TabChoice::Discard => "discard",
+    }
+}
+
 pub(super) fn draw_prompt(
     app: &mut App,
     buf: &mut Buffer,

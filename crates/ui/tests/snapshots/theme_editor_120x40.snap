@@ -1,0 +1,26 @@
+---
+source: crates/ui/tests/snapshots.rs
+expression: screen
+---
+╭─ Theme editor ─────────────────────────────────────────────────────────╮
+│Name  ▍my-dusk                                                          │
+│bg                       #1b1e28        ██Page background.              │
+│fg                       #d8dce6        ██Body text.                    │
+│dim                      #a0a8bd        ██Secondary text: labels, hints,│
+│accent                   #86acff        ██Keys, active tabs and other in│
+│border                   #454b5e        ██Borders of panes without focus│
+│border_focus             #86acff        ██Border of the focused pane.   │
+│sel_bg                   #2e3a5e        ██Background of the selected row│
+│sel_fg                   #ffffff        ██Text of the selected row.     │
+│bar_bg                   #242836        ██Input fields, the top bar and │
+│ok                       #9ece6a        ██Success: 2xx status, passed as│
+│warn                     #e0af68        ██Warnings: 4xx status, unsaved │
+│err                      #ff8ba0        ██Errors: 5xx status, failed ass│
+│info                     #7dcfff        ██Information: 3xx status, notes│
+│get                      #9ece6a        ██GET method.                   │
+│post                     #e0af68        ██POST method.                  │
+│put                      #86acff        ██PUT method.                   │
+│                                                                        │
+│                                                                        │
+│ Save (Ctrl+S)    Cancel                                                │
+╰────────────────────────────────────────────────────────────────────────╯

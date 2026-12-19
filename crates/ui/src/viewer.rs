@@ -27,6 +27,7 @@ pub struct Viewer {
     pub wrap: bool,
     pub folded: BTreeSet<usize>,
     pub search: Option<Search>,
+    pub watch_diff: Option<WatchDiff>,
     /// Visible rows: (doc line, start char within line). `None` = identity.
     rows: Option<Vec<(u32, u32)>>,
     rows_width: u16,
@@ -38,6 +39,64 @@ pub struct Viewer {
     pub syntax: Syntax,
     /// The cursor line and its JSON path, from the last `json_path` call.
     path_cache: Option<(usize, Option<String>)>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct WatchDiff {
+    marks: Vec<char>,
+    marked: bool,
+    added: usize,
+    changed: usize,
+    removed: usize,
+    unavailable: bool,
+}
+
+impl WatchDiff {
+    pub fn between(old: &Doc, new: &Doc) -> Self {
+        let (Some(before), Some(after), Some(paths)) =
+            (old.leaves(), new.leaves(), new.line_paths())
+        else {
+            return Self {
+                unavailable: true,
+                ..Self::default()
+            };
+        };
+        let mut diff = Self {
+            marks: vec![' '; new.line_count(ViewMode::Pretty)],
+            ..Self::default()
+        };
+        for (path, value) in &after {
+            let mark = match before.get(path) {
+                None => {
+                    diff.added += 1;
+                    '+'
+                }
+                Some(v) if v != value => {
+                    diff.changed += 1;
+                    '*'
+                }
+                _ => continue,
+            };
+            if let Some(&line) = paths.get(path) {
+                diff.marks[line] = mark;
+                diff.marked = true;
+            }
+        }
+        let old_paths = old.line_paths().unwrap_or_default();
+        for path in before.keys().filter(|p| !after.contains_key(*p)) {
+            diff.removed += 1;
+            let mut parent = old_paths.get(path).and_then(|i| old.json_parent_line(*i));
+            while let Some(i) = parent {
+                if let Some(line) = old.json_path(i).and_then(|p| paths.get(&p).copied()) {
+                    diff.marks[line] = '*';
+                    diff.marked = true;
+                    break;
+                }
+                parent = old.json_parent_line(i);
+            }
+        }
+        diff
+    }
 }
 
 impl Viewer {
@@ -56,6 +115,7 @@ impl Viewer {
             wrap: false,
             folded: BTreeSet::new(),
             search: None,
+            watch_diff: None,
             rows: None,
             rows_width: 0,
             rows_lines: 0,
@@ -80,6 +140,21 @@ impl Viewer {
         let p = self.doc.json_path(line);
         self.path_cache = Some((line, p.clone()));
         p
+    }
+
+    pub fn value_at(&self, row: usize, header: bool) -> Option<(String, String)> {
+        let line = self.row(row).0;
+        if self.mode == ViewMode::Pretty && self.doc.is_json() {
+            return self.doc.json_value(line);
+        }
+        if line >= self.doc.line_count(self.mode) {
+            return None;
+        }
+        let text = self.doc.line(self.mode, line);
+        if header && let Some((name, value)) = text.split_once(": ") {
+            return Some((name.to_string(), value.to_string()));
+        }
+        Some((format!("Line {}", line + 1), text))
     }
 
     pub fn empty() -> Self {
@@ -219,8 +294,14 @@ impl Viewer {
     }
 
     pub fn scroll_by(&mut self, delta: isize) {
-        let max = self.row_count().saturating_sub(1) as isize;
-        self.scroll = (self.scroll as isize + delta).clamp(0, max.max(0)) as usize;
+        let pos = (self.scroll as isize + delta).max(0) as usize;
+        self.set_scroll(pos);
+    }
+
+    /// Puts the view at `pos`, cut to the last rows, and keeps the cursor
+    /// in view.
+    pub fn set_scroll(&mut self, pos: usize) {
+        self.scroll = pos.min(self.row_count().saturating_sub(1));
         let h = self.height.max(1) as usize;
         if self.cursor < self.scroll {
             self.cursor = self.scroll;
@@ -417,6 +498,16 @@ impl Viewer {
                 s.push_str(&format!(" · {}", se.position_label()));
             }
         }
+        if let Some(diff) = &self.watch_diff {
+            if diff.unavailable {
+                s.push_str(" · Watch: no JSON comparison");
+            } else {
+                s.push_str(&format!(
+                    " · {} changed, {} new, {} removed",
+                    diff.changed, diff.added, diff.removed
+                ));
+            }
+        }
         s
     }
 
@@ -441,7 +532,9 @@ impl Viewer {
         } else {
             0
         };
-        let gutter = folds + num_w;
+        let show_watch =
+            self.mode == ViewMode::Pretty && self.watch_diff.as_ref().is_some_and(|d| d.marked);
+        let gutter = folds + num_w + u16::from(show_watch);
         let text_w = area.width.saturating_sub(gutter);
         self.height = area.height;
         let lines = self.doc.line_count(self.mode);
@@ -528,6 +621,15 @@ impl Viewer {
                         .dim()
                         .patch(Style::default().bg(row_style.bg.unwrap_or(theme.bg))),
                 );
+            }
+            if start_char == 0
+                && show_watch
+                && let Some(&mark) = self.watch_diff.as_ref().and_then(|d| d.marks.get(line_no))
+                && mark != ' '
+                && let Some(c) = buf.cell_mut((area.x + gutter - 1, y))
+            {
+                c.set_char(mark)
+                    .set_fg(if mark == '+' { theme.ok } else { theme.warn });
             }
             // The rows of one wrapped line share its spans, matches and indent.
             if line_cache.as_ref().is_none_or(|c| c.0 != line_no) {
@@ -1166,6 +1268,25 @@ mod tests {
         let mut v = Viewer::new(Doc::text(&many));
         assert_eq!(v.search("a"), Search::MAX_MATCHES);
         assert!(v.status().ends_with("+"), "{}", v.status());
+    }
+
+    #[test]
+    fn watch_diff_marks_added_changed_and_removed_values() {
+        let json = |s: &str| Doc::from_bytes(s.as_bytes().to_vec(), Some("application/json"));
+        let old = json(r#"{"count":1,"item":{"keep":true,"gone":1}}"#);
+        let new = json(r#"{"count":2,"item":{"keep":true,"new":1}}"#);
+        let diff = WatchDiff::between(&old, &new);
+        assert_eq!((diff.changed, diff.added, diff.removed), (1, 1, 1));
+        assert!(diff.marked);
+        let paths = new.line_paths().unwrap();
+        assert_eq!(diff.marks[paths[".count"]], '*');
+        assert_eq!(diff.marks[paths[".item"]], '*');
+        assert_eq!(diff.marks[paths[".item.new"]], '+');
+        let same = WatchDiff::between(&old, &old);
+        assert_eq!((same.changed, same.added, same.removed), (0, 0, 0));
+        assert!(!same.marked);
+        let other = WatchDiff::between(&old, &Doc::text("not JSON"));
+        assert!(other.unavailable && !other.marked);
     }
 
     #[test]

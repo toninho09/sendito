@@ -13,8 +13,10 @@ pub mod init;
 pub mod lua_lib;
 pub mod request_file;
 pub mod session;
+pub mod snippets;
 pub mod themes;
 pub mod tomlfmt;
+pub mod watch;
 
 use std::path::{Path, PathBuf};
 

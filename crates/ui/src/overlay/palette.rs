@@ -6,12 +6,20 @@ use super::*;
 pub enum PaletteItem {
     Action(crate::keymap::Action),
     Open(String),
+    Snippet(String),
+    History {
+        index: usize,
+        ts: String,
+        target: String,
+    },
     Env(Option<String>),
     /// Applies and saves this theme.
     Theme(String),
     Command(&'static str, &'static str),
     /// Opens the settings dialog on this row.
     Setting(SettingId),
+    /// Opens the help on this page: an index into `Palette::help`.
+    Help(usize),
 }
 
 pub struct Palette {
@@ -22,6 +30,12 @@ pub struct Palette {
     /// A row is highlighted and Enter runs it. Always true for the app's
     /// palette (its untouched first row is harmless, see `visible`).
     pub armed: bool,
+    /// The rows of the actions that do nothing in the state the palette
+    /// opened in: drawn dim and listed last; Enter refuses them.
+    pub inert: Vec<usize>,
+    /// The pages of the help a `Help: <name>` row opens: the name and the
+    /// text in lowercase, which the search also matches.
+    pub help: Vec<(String, String)>,
 }
 
 pub const COMMANDS: &[(&str, &str)] = &[
@@ -131,6 +145,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     (":history", "Show history"),
     (":clearhistory", "Delete all history entries"),
     (":format", "Pretty-print the JSON body"),
+    (
+        ":revert",
+        "Load the file of the active tab again, dropping its edits",
+    ),
     (":edit", "Edit the focused text in $VISUAL or $EDITOR"),
     (":pager", "Show the response text in $PAGER"),
     (
@@ -157,7 +175,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         ":theme [name]",
-        "Switch theme (names listed as you type; without a name, a list with a live preview); :theme reload reads your theme files again",
+        "Switch theme; :theme new [base] edits a copy and :theme reload reads the theme files again",
     ),
     (
         ":help [section]",
@@ -180,6 +198,38 @@ pub fn command_base(c: &str) -> (&str, bool) {
 
 impl Palette {
     pub fn visible(&self) -> Vec<usize> {
+        if let Some(query) = self.input.text().trim().strip_prefix("@snippet")
+            && (query.is_empty() || query.starts_with(char::is_whitespace))
+        {
+            let query = query.trim().to_lowercase();
+            return self
+                .items
+                .iter()
+                .enumerate()
+                .filter_map(|(i, (item, label, detail))| {
+                    (matches!(item, PaletteItem::Snippet(_))
+                        && (label.to_lowercase().contains(&query)
+                            || detail.to_lowercase().contains(&query)))
+                    .then_some(i)
+                })
+                .collect();
+        }
+        if let Some(query) = self.input.text().trim().strip_prefix("@history")
+            && (query.is_empty() || query.starts_with(char::is_whitespace))
+        {
+            let query = query.trim().to_lowercase();
+            return self
+                .items
+                .iter()
+                .enumerate()
+                .filter_map(|(i, (item, label, detail))| {
+                    (matches!(item, PaletteItem::History { .. })
+                        && (label.to_lowercase().contains(&query)
+                            || detail.to_lowercase().contains(&query)))
+                    .then_some(i)
+                })
+                .collect();
+        }
         let q = self.input.text().to_lowercase();
         let q = q.trim();
         if let Some(cmd) = q.strip_prefix(':') {
@@ -230,20 +280,39 @@ impl Palette {
                 .map(|(i, _)| i)
                 .collect();
         }
+        // A page of the help also matches the words of the query in its
+        // text; "help:" in the query only narrows the rows to the pages.
+        let words = q.trim_start_matches("help:").trim();
+        let in_text = |page: usize| {
+            !words.is_empty()
+                && words
+                    .split_whitespace()
+                    .all(|w| self.help[page].1.contains(w))
+        };
         let mut v: Vec<usize> = self
             .items
             .iter()
             .enumerate()
-            .filter(|(_, (_, label, detail))| {
-                q.is_empty() || fuzzy(&label.to_lowercase(), q) || fuzzy(&detail.to_lowercase(), q)
+            .filter(|(_, (it, label, detail))| {
+                !matches!(it, PaletteItem::History { .. } | PaletteItem::Snippet(_))
+                    && (q.is_empty()
+                        || fuzzy(&label.to_lowercase(), q)
+                        || fuzzy(&detail.to_lowercase(), q)
+                        || matches!(it, PaletteItem::Help(page) if in_text(*page)))
             })
             .map(|(i, _)| i)
             .collect();
         // Rows that hold the typed text as written come before the scattered
         // matches: "rescan" finds :rescan before "Re-send … on an interval".
+        // In each class, the actions that do not apply now come after the
+        // others. The order of the untouched palette (inert last) comes from
+        // open_palette.
         v.sort_by_key(|i| {
             let (_, label, detail) = &self.items[*i];
-            !(label.to_lowercase().contains(q) || detail.to_lowercase().contains(q))
+            (
+                !(label.to_lowercase().contains(q) || detail.to_lowercase().contains(q)),
+                self.inert.contains(i),
+            )
         });
         // The untouched palette highlights its first row, so that row must be
         // harmless: the key list, never an action that sends or deletes.

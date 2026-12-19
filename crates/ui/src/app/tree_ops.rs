@@ -101,6 +101,7 @@ impl App {
         match self.project.coll.duplicate(&rel) {
             Ok(new_rel) => {
                 self.rescan();
+                self.refresh_stamps();
                 self.tree.select_rel(&new_rel);
                 self.set_status(
                     format!("duplicated as {}", name_of(&new_rel)),
@@ -120,16 +121,15 @@ impl App {
         } else {
             "request"
         };
-        self.overlay = Some(Overlay::Confirm(Confirm {
-            title: "Delete".into(),
-            message: format!(
+        self.overlay = Some(Overlay::Confirm(Confirm::new(
+            "Delete",
+            format!(
                 "Delete the {what} \"{}\"? This removes it from disk.",
                 row.name
             ),
-            buttons: vec!["Delete".into(), "Cancel".into()],
-            sel: 1,
-            action: ConfirmAction::Delete(row.rel),
-        }));
+            vec!["Delete".into(), "Cancel".into()],
+            ConfirmAction::Delete(row.rel),
+        )));
     }
 
     pub(super) fn tree_move(&mut self) {
@@ -178,6 +178,7 @@ impl App {
             Ok(new_rel) => {
                 self.repath_tabs(rel, &new_rel, was_folder);
                 self.rescan();
+                self.refresh_stamps();
                 self.tree.select_rel(&new_rel);
                 self.set_status(format!("moved to {new_rel}"), StatusKind::Ok);
             }
