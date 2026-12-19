@@ -1,0 +1,6 @@
+model: grpc_request
+id: req_greet
+folder_id: fld_admin
+name: Greet
+method: unary
+url: grpc://localhost:50051

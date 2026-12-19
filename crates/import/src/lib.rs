@@ -9,12 +9,15 @@ pub mod insomnia;
 pub mod openapi;
 pub mod postman;
 pub mod thunder_client;
+pub mod yaak;
 
 use sendito_core::Request;
+use sendito_core::model::{Auth, FolderSettings, HttpRequest, KeyValue};
 use sendito_store::collection::{
     Collection, join_rel, validate_folder_name, validate_name, validate_request_name,
 };
 use sendito_store::env::{COLLECTION_ENV, EnvVar, Envs, VarSource};
+use serde_json::Value;
 use std::path::Path;
 
 /// An imported tree, not yet written to disk.
@@ -75,6 +78,7 @@ pub enum ImportFormat {
     HttpFile,
     Har,
     ThunderClient,
+    Yaak,
 }
 
 impl ImportFormat {
@@ -88,8 +92,137 @@ impl ImportFormat {
             Self::HttpFile => ".http file",
             Self::Har => "HAR",
             Self::ThunderClient => "Thunder Client",
+            Self::Yaak => "Yaak",
         }
     }
+}
+
+/// A folder found in an imported workspace, before the tree is built.
+pub(crate) struct FolderNode {
+    pub id: String,
+    pub parent: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub auth: Auth,
+    pub headers: Vec<KeyValue>,
+}
+
+/// A request found in an imported workspace, before the tree is built.
+pub(crate) struct RequestNode {
+    pub parent: String,
+    pub name: String,
+    pub request: HttpRequest,
+}
+
+/// Skips gathered while one import runs.
+pub(crate) struct Ctx {
+    pub skipped: Vec<Skipped>,
+}
+
+impl Ctx {
+    pub(crate) fn skip(&mut self, item: &str, reason: impl Into<String>) {
+        self.skipped.push(Skipped {
+            item: item.into(),
+            reason: reason.into(),
+        });
+    }
+}
+
+/// Folds the flat folder and request lists into the folder tree. Requests
+/// whose parent is unknown go to the root.
+pub(crate) fn assemble(folders: Vec<FolderNode>, requests: Vec<RequestNode>, r: &mut ImportResult) {
+    let ids: Vec<String> = folders.iter().map(|f| f.id.clone()).collect();
+    let mut unmatched = Vec::new();
+    let mut matched = Vec::new();
+    for req in requests {
+        if req.parent.is_empty() || !ids.contains(&req.parent) {
+            unmatched.push(req);
+        } else {
+            matched.push(req);
+        }
+    }
+    r.root.folders = build_tree(&folders, &matched, "");
+    r.root.requests.extend(
+        unmatched
+            .into_iter()
+            .map(|t| (t.name, Request::Http(t.request))),
+    );
+}
+
+/// Builds the subtree of `parent`: its folders first, then its requests.
+fn build_tree(folders: &[FolderNode], requests: &[RequestNode], parent: &str) -> Vec<ImportFolder> {
+    let mut out = Vec::new();
+    for f in folders.iter().filter(|f| f.parent == parent) {
+        let mut folder = ImportFolder {
+            name: f.name.clone(),
+            settings: FolderSettings {
+                description: f.description.clone().unwrap_or_default(),
+                auth: f.auth.clone(),
+                headers: f.headers.clone(),
+                ..Default::default()
+            },
+            folders: build_tree(folders, requests, &f.id),
+            requests: requests
+                .iter()
+                .filter(|t| t.parent == f.id)
+                .map(|t| (t.name.clone(), Request::Http(t.request.clone())))
+                .collect(),
+            examples: Default::default(),
+        };
+        if folder.name.is_empty() {
+            folder.name = "Folder".into();
+        }
+        out.push(folder);
+    }
+    out
+}
+
+/// The `folder / name` label a skip cites.
+pub(crate) fn label(folders: &[FolderNode], parent: &str, name: &str) -> String {
+    match folders.iter().find(|f| f.id == parent) {
+        Some(f) => format!("{} / {name}", f.name),
+        None => name.to_string(),
+    }
+}
+
+/// A JSON string value, `""` for anything else.
+pub(crate) fn s(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        _ => String::new(),
+    }
+}
+
+/// The first non-empty string value among the keys.
+pub(crate) fn string_at(v: &Value, keys: &[&str]) -> Option<String> {
+    keys.iter()
+        .find_map(|k| v.get(*k).map(s))
+        .filter(|s| !s.is_empty())
+}
+
+/// `isDisabled` in an export, `enabled: false` in a file.
+pub(crate) fn is_disabled(v: &Value) -> bool {
+    if let Some(d) = v.get("isDisabled").and_then(Value::as_bool) {
+        return d;
+    }
+    v.get("enabled").and_then(Value::as_bool) == Some(false)
+}
+
+/// The `{name, value, enabled}` list under one key.
+pub(crate) fn kv_list(v: Option<&Value>) -> Vec<KeyValue> {
+    v.and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .map(|entry| {
+                    let key = string_at(entry, &["name"]).unwrap_or_default();
+                    let mut kv =
+                        KeyValue::new(key, string_at(entry, &["value"]).unwrap_or_default());
+                    kv.enabled = !is_disabled(entry);
+                    kv
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// An OpenAPI or Swagger document as an import.
@@ -115,6 +248,9 @@ pub fn import_json(text: &str) -> Result<(ImportFormat, ImportResult), String> {
     if thunder_client::is_thunder_client(&value) {
         return thunder_client::import_value(&value).map(|r| (ImportFormat::ThunderClient, r));
     }
+    if yaak::is_yaak_export(&value) {
+        return yaak::import_export(text).map(|r| (ImportFormat::Yaak, r));
+    }
     if value.get("__export_format").is_some() {
         insomnia::import(text).map(|result| (ImportFormat::Insomnia, result))
     } else {
@@ -124,8 +260,9 @@ pub fn import_json(text: &str) -> Result<(ImportFormat, ImportResult), String> {
     }
 }
 
-/// Detect a Thunder Client directory, a Bruno directory, a `.http` file, an
-/// OpenAPI / Swagger document (JSON or YAML) or a Postman/Insomnia JSON file.
+/// Detect a Thunder Client directory, a Yaak directory, a Bruno directory, a
+/// `.http` file, an OpenAPI / Swagger document (JSON or YAML) or a
+/// Postman/Insomnia JSON file.
 pub fn import_path(path: &std::path::Path) -> Result<(ImportFormat, ImportResult), String> {
     if path.is_dir() {
         let collection = path.join("thunderCollection.json");
@@ -135,6 +272,9 @@ pub fn import_path(path: &std::path::Path) -> Result<(ImportFormat, ImportResult
             let mut result = thunder_client::import(&text)?;
             thunder_client::environments(&path.join("thunderEnvironment.json"), &mut result);
             return Ok((ImportFormat::ThunderClient, result));
+        }
+        if yaak::is_yaak_dir(path) {
+            return yaak::import_dir(path).map(|result| (ImportFormat::Yaak, result));
         }
         return bruno::import(path).map(|result| (ImportFormat::Bruno, result));
     }

@@ -24,7 +24,7 @@ requests as plain TOML files that you can version in git.
 | Folder settings (inherited headers, auth, variables, scripts) | yes | `run`, exports | [Folder settings](#folder-settings) |
 | Saved example responses | yes | — | [Saved examples](#saved-examples) |
 | Descriptions (Markdown, per request and folder) | yes | — | [Descriptions](#descriptions) |
-| Import (Postman / Insomnia / Bruno / Thunder Client / OpenAPI / `.http` / HAR / curl) | yes | `sendito import` | [Import and export](#import-and-export) |
+| Import (Postman / Insomnia / Bruno / Thunder Client / Yaak / OpenAPI / `.http` / HAR / curl) | yes | `sendito import` | [Import and export](#import-and-export) |
 | Export (curl / `.http` / code / HAR) | yes | `sendito curl`, `sendito http`, `sendito code`, `sendito har` | [Import and export](#import-and-export) |
 | History | yes | `run` records it | [Storage](#storage) |
 | Response diff (previous, example, history) | yes | — | [HTTP](#http) |
@@ -893,6 +893,13 @@ collection):
   supported HTTP requests, descriptions and auth (basic, bearer, API key) of
   both shapes. Scriptless tests and pre-request scripts are **reported**, not
   converted.
+* **Yaak** — a directory of synced `*.yaml` files (one resource per file) or
+  an exported JSON document. Folders, supported HTTP requests, descriptions,
+  auth (basic, bearer, API key), the body kinds JSON, raw text, GraphQL,
+  form URL-encoded and multipart, and the environments join the collection;
+  the workspace environment fills the collection variables. Other requests
+  (gRPC, WebSocket), binary bodies and other auth kinds are **reported**, not
+  converted. Yaak `${[ ... ]}` templates are kept as they are.
 * **OpenAPI 3.0 / 3.1 and Swagger 2.0** (JSON, or YAML with `.yaml`/`.yml`) —
   one request per operation, one folder per first tag, `{{baseUrl}}` from the
   first server (each server also becomes an environment when there are

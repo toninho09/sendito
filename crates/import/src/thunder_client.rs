@@ -3,13 +3,15 @@
 //! an object with `client: "Thunder Client"`.
 
 use sendito_core::model::{
-    ApiKeyLocation, Auth, Body, FolderSettings, HttpOptions, HttpRequest, KeyValue, MultipartPart,
-    PartKind, Request, RequestCommon,
+    ApiKeyLocation, Auth, Body, HttpOptions, HttpRequest, MultipartPart, PartKind, RequestCommon,
 };
 use serde_json::Value;
 use std::path::Path;
 
-use crate::{ImportEnvironment, ImportFolder, ImportResult, Skipped};
+use crate::{
+    Ctx, FolderNode, ImportEnvironment, ImportResult, RequestNode, Skipped, assemble, is_disabled,
+    kv_list, label, string_at,
+};
 
 /// The marker of an exported Thunder Client document.
 pub fn is_thunder_client(value: &Value) -> bool {
@@ -106,71 +108,6 @@ fn vars_of(item: &Value) -> Vec<(String, String)> {
 
 // --- Shared mapping -------------------------------------------------------
 
-/// A folder found in the collection.
-struct TcFolder {
-    id: String,
-    parent: String,
-    name: String,
-    description: Option<String>,
-}
-
-/// A request found in the collection.
-struct TcRequest {
-    parent: String,
-    name: String,
-    request: HttpRequest,
-}
-
-struct Ctx {
-    skipped: Vec<Skipped>,
-}
-
-impl Ctx {
-    fn skip(&mut self, item: &str, reason: impl Into<String>) {
-        self.skipped.push(Skipped {
-            item: item.into(),
-            reason: reason.into(),
-        });
-    }
-}
-
-fn s(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        _ => String::new(),
-    }
-}
-
-fn string_at(v: &Value, keys: &[&str]) -> Option<String> {
-    keys.iter()
-        .find_map(|k| v.get(*k).map(s))
-        .filter(|s| !s.is_empty())
-}
-
-/// `isDisabled` in the export, `enabled: false` in the file.
-fn is_disabled(v: &Value) -> bool {
-    if let Some(d) = v.get("isDisabled").and_then(Value::as_bool) {
-        return d;
-    }
-    v.get("enabled").and_then(Value::as_bool) == Some(false)
-}
-
-fn kv_list(v: &Value) -> Vec<KeyValue> {
-    v.as_array()
-        .map(|list| {
-            list.iter()
-                .map(|entry| {
-                    let key = string_at(entry, &["name"]).unwrap_or_default();
-                    let mut kv =
-                        KeyValue::new(key, string_at(entry, &["value"]).unwrap_or_default());
-                    kv.enabled = !is_disabled(entry);
-                    kv
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 /// `docs` is a string in the file, `{content}` in the export.
 fn description(v: &Value) -> String {
     match v {
@@ -240,7 +177,7 @@ fn body_of(v: Option<&Value>, item: &str, ctx: &mut Ctx) -> Body {
             text: string_at(v, &["raw"]).unwrap_or_default(),
         },
         "formencoded" | "form" => Body::Form {
-            fields: v.get("form").map(kv_list).unwrap_or_default(),
+            fields: kv_list(v.get("form")),
         },
         "formdata" | "multipart" => Body::Multipart {
             parts: v
@@ -300,53 +237,6 @@ fn options_of(v: Option<&Value>) -> HttpOptions {
     o
 }
 
-/// Folds the flat folder and request lists into the folder tree. Requests
-/// whose parent is unknown go to the root.
-fn assemble(folders: Vec<TcFolder>, requests: Vec<TcRequest>, r: &mut ImportResult) {
-    let ids: Vec<String> = folders.iter().map(|f| f.id.clone()).collect();
-    let mut unmatched = Vec::new();
-    let mut matched = Vec::new();
-    for req in requests {
-        if req.parent.is_empty() || !ids.contains(&req.parent) {
-            unmatched.push(req);
-        } else {
-            matched.push(req);
-        }
-    }
-    r.root.folders = build_tree(&folders, &matched, "");
-    r.root.requests.extend(
-        unmatched
-            .into_iter()
-            .map(|t| (t.name, Request::Http(t.request))),
-    );
-}
-
-/// Builds the subtree of `parent`: its folders first, then its requests.
-fn build_tree(folders: &[TcFolder], requests: &[TcRequest], parent: &str) -> Vec<ImportFolder> {
-    let mut out = Vec::new();
-    for f in folders.iter().filter(|f| f.parent == parent) {
-        let mut folder = ImportFolder {
-            name: f.name.clone(),
-            settings: FolderSettings {
-                description: f.description.clone().unwrap_or_default(),
-                ..Default::default()
-            },
-            folders: build_tree(folders, requests, &f.id),
-            requests: requests
-                .iter()
-                .filter(|t| t.parent == f.id)
-                .map(|t| (t.name.clone(), Request::Http(t.request.clone())))
-                .collect(),
-            examples: Default::default(),
-        };
-        if folder.name.is_empty() {
-            folder.name = "Folder".into();
-        }
-        out.push(folder);
-    }
-    out
-}
-
 fn request_of(it: &Value, item: &str, ctx: &mut Ctx) -> HttpRequest {
     let method = {
         let m = string_at(it, &["method"]).unwrap_or_else(|| "GET".into());
@@ -360,8 +250,8 @@ fn request_of(it: &Value, item: &str, ctx: &mut Ctx) -> HttpRequest {
     HttpRequest {
         method,
         url: string_at(it, &["url"]).unwrap_or_default(),
-        params: it.get("params").map(kv_list).unwrap_or_default(),
-        headers: it.get("headers").map(kv_list).unwrap_or_default(),
+        params: kv_list(it.get("params")),
+        headers: kv_list(it.get("headers")),
         body: body_of(it.get("body"), item, ctx),
         auth: auth_of(it.get("auth"), item, ctx),
         options: options_of(it.get("settings")),
@@ -370,13 +260,6 @@ fn request_of(it: &Value, item: &str, ctx: &mut Ctx) -> HttpRequest {
             description,
             ..Default::default()
         },
-    }
-}
-
-fn label(folders: &[TcFolder], parent: &str, name: &str) -> String {
-    match folders.iter().find(|f| f.id == parent) {
-        Some(f) => format!("{} / {name}", f.name),
-        None => name.to_string(),
     }
 }
 
@@ -409,13 +292,15 @@ fn import_items(items: &[Value], r: &mut ImportResult) {
         if !is_folder(it) {
             continue;
         }
-        folders.push(TcFolder {
+        folders.push(FolderNode {
             id: string_at(it, &["_id"]).unwrap_or_default(),
             parent: string_at(it, &["containerId"])
                 .or_else(|| string_at(it, &["folderId"]))
                 .unwrap_or_default(),
             name: string_at(it, &["name"]).unwrap_or_default(),
             description: it.get("docs").map(description).filter(|d| !d.is_empty()),
+            auth: Auth::Inherit,
+            headers: vec![],
         });
     }
     let mut requests = Vec::new();
@@ -438,7 +323,7 @@ fn import_items(items: &[Value], r: &mut ImportResult) {
         {
             ctx.skip(&item, tests_reason());
         }
-        requests.push(TcRequest {
+        requests.push(RequestNode {
             parent,
             name,
             request: request_of(it, &item, &mut ctx),
@@ -463,7 +348,7 @@ fn import_document(doc: &Value, r: &mut ImportResult) {
         .into_iter()
         .flatten()
     {
-        folders.push(TcFolder {
+        folders.push(FolderNode {
             id: string_at(f, &["_id"]).unwrap_or_default(),
             parent: string_at(f, &["containerId"]).unwrap_or_default(),
             name: string_at(f, &["name"]).unwrap_or_default(),
@@ -471,6 +356,8 @@ fn import_document(doc: &Value, r: &mut ImportResult) {
                 .get("description")
                 .map(description)
                 .filter(|d| !d.is_empty()),
+            auth: Auth::Inherit,
+            headers: vec![],
         });
     }
     let mut requests = Vec::new();
@@ -497,7 +384,7 @@ fn import_document(doc: &Value, r: &mut ImportResult) {
         {
             ctx.skip(&item, tests_reason());
         }
-        requests.push(TcRequest {
+        requests.push(RequestNode {
             parent,
             name,
             request: request_of(it, &item, &mut ctx),
@@ -510,6 +397,7 @@ fn import_document(doc: &Value, r: &mut ImportResult) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sendito_core::Request;
     use sendito_core::model::Body;
 
     /// The on-disk file: one folder, the request kinds the task lists.

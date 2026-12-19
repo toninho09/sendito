@@ -1666,6 +1666,46 @@ fn cli_imports_thunder_client_with_environments() {
 }
 
 #[test]
+fn cli_imports_a_yaak_workspace() {
+    let dir = tempfile::tempdir().unwrap();
+    sendito_store::init::init(dir.path()).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+        .current_dir(dir.path())
+        .arg("import")
+        .arg(root().join("tests/fixtures/yaak"))
+        .env("SENDITO_KEYCHAIN", "memory")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Yaak"), "{stdout}");
+    assert!(stdout.contains("not an HTTP request"), "{stdout}");
+    let coll = sendito_store::Collection::new(dir.path(), vec![]);
+    let Request::Http(list) = coll.load("Yaak demo/Users/List users.toml").unwrap() else {
+        panic!("expected http")
+    };
+    assert_eq!(list.params[0].name, "page");
+    assert_eq!(list.url, "${[ base_url ]}/users");
+    let Request::Http(login) = coll.load("Yaak demo/Users/Login.toml").unwrap() else {
+        panic!("expected http")
+    };
+    assert!(matches!(
+        login.auth,
+        sendito_core::model::Auth::Basic { .. }
+    ));
+    let envs = sendito_store::env::Envs::new(
+        dir.path(),
+        "test",
+        std::sync::Arc::new(sendito_store::env::MemoryKeychain::default()),
+    );
+    assert!(envs.list().iter().any(|e| e == "stage"));
+}
+
+#[test]
 fn http_oauth_login_refresh_and_send() {
     use sendito_core::model::{Auth, HttpRequest, KeyValue};
     use sendito_core::resolve::{ResolvedBody, ResolvedHttp};

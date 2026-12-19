@@ -1,0 +1,18 @@
+model: http_request
+id: req_login
+folder_id: fld_users
+name: Login
+method: POST
+url: "${[ base_url ]}/login"
+sort_priority: 3
+body_type: application/x-www-form-urlencoded
+body:
+  form:
+    - name: user
+      value: ada
+    - name: pass
+      value: secret
+authentication_type: basic
+authentication:
+  username: ada
+  password: s3cret

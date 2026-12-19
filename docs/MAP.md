@@ -29,7 +29,7 @@ the file, so you can jump straight to it.
 | `sendito-mqtt` | `crates/mqtt/` | MQTT v3.1.1 and v5 sessions, subscriptions, publishes, Last Will | `crates/mqtt/src/lib.rs::open` |
 | `sendito-mcp` | `crates/mcp/` | JSON-RPC client, transports, kept sessions, MCP OAuth | `crates/mcp/src/lib.rs::perform` |
 | `sendito-store` | `crates/store/` | Everything on disk: collection, config, env, history, cookies, session, themes | `crates/store/src/lib.rs` |
-| `sendito-import` | `crates/import/` | Postman, Insomnia, Bruno, Thunder Client, curl, `.http` | `crates/import/src/lib.rs` |
+| `sendito-import` | `crates/import/` | Postman, Insomnia, Bruno, Thunder Client, Yaak, curl, `.http` | `crates/import/src/lib.rs` |
 | `sendito-pipeline` | `crates/pipeline/` | The send pipeline the TUI and `sendito run` share (`runner/`: one module per protocol plus project, scope, OAuth and history), the response document model, and the protocol types the TUI reads (`http`, `grpc`, `ws`, `mcp` re-exports) | `crates/pipeline/src/runner/http.rs::exec_http` |
 | `sendito-ui` | `crates/ui/` | ratatui app, drawing, overlays, key map, theme registry. Depends on protocols only through `sendito-pipeline` | `crates/ui/src/lib.rs::run` |
 | `sendito-widgets` | `crates/widgets/` | Widgets with no app state: text editor, editable table, list movement, Markdown preview, icons, color themes | `crates/widgets/src/lib.rs` |
@@ -237,6 +237,7 @@ Tests: corpus cookie cases, `tests/integration.rs` (secret hygiene),
 | OpenAPI 3.x and Swagger 2.0 import | `crates/import/src/openapi.rs::import` | YAML read by `crates/import/src/lib.rs::import_path`; bodies from `crates/core/src/json_schema.rs::sample` |
 | HAR import | `crates/import/src/har.rs::import` | Read by `crates/import/src/lib.rs::import_json` (`log.entries`) |
 | Thunder Client collection | `crates/import/src/thunder_client.rs::import` | The `thunderCollection.json` array, the export document and `thunderEnvironment.json` |
+| Yaak workspace | `crates/import/src/yaak.rs::import_dir`, `import_export` | One resource per `*.yaml` file (`model:` tag), the export document (camelCase keys), `sort_priority` order |
 | Import/report dialogs in the UI | `crates/ui/src/overlay/mod.rs::{Import, Report}` | `crates/ui/src/app/import_export.rs` opens them |
 
 Tests: `tests/integration.rs` (32-request Postman fixture, curl → request →

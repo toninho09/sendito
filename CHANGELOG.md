@@ -10,6 +10,13 @@
   `thunderEnvironment.json` becomes selectable environments with the default
   one first. Scriptless tests and pre-request scripts are listed under
   "not imported" with the reason.
+* Yaak workspaces import: a directory of synced `*.yaml` files or an exported
+  JSON document becomes requests, nested folders in `sort_priority` order,
+  descriptions and basic/bearer/API-key auth, with the JSON, raw, GraphQL,
+  form and multipart bodies. The workspace environment fills the collection
+  variables and the others become selectable environments. gRPC and WebSocket
+  requests, binary bodies and other auth kinds are listed under "not
+  imported" with the reason.
 * A request with an `[origin]` table validates every response against its
   OpenAPI operation: the body is checked against the schema of the status
   code and media type the spec describes, and the result is a `schema`

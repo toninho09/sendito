@@ -1,0 +1,7 @@
+model: environment
+id: env_stage
+name: stage
+parent_model: environment
+variables:
+  - name: token
+    value: t0k3n
