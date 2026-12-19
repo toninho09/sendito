@@ -5,9 +5,9 @@ expression: screen
 ╭ Requests  History ─────────╮
 │── 21 Nov 2026 (UTC) ───────│
 │ GET    200  list users     │
-│  /users           10:15:30 │
+│  /users                1 h │
 │ GRPC   14  echo unary      │
-│  …t.v1.Echo/Unary 10:14:02 │
+│  …o.test.v1.Echo/Unary 1 h │
 │                            │
 │                            │
 │                            │
