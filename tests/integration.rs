@@ -1722,6 +1722,49 @@ fn cli_imports_hoppscotch() {
 }
 
 #[test]
+fn cli_imports_apifox() {
+    let dir = tempfile::tempdir().unwrap();
+    sendito_store::init::init(dir.path()).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+        .current_dir(dir.path())
+        .arg("import")
+        .arg(root().join("tests/fixtures/apifox/api.json"))
+        .env("SENDITO_KEYCHAIN", "memory")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Apifox"), "{stdout}");
+    let coll = sendito_store::Collection::new(dir.path(), vec![]);
+    let Request::Http(users) = coll.load("Apifox demo/Users/list-users.toml").unwrap() else {
+        panic!("expected http")
+    };
+    assert_eq!(users.url, "{{baseUrl}}/users");
+    let Request::Http(settings) = coll
+        .load("Apifox demo/Admin/Settings/get-settings.toml")
+        .unwrap()
+    else {
+        panic!("expected http")
+    };
+    assert_eq!(settings.url, "{{baseUrl}}/settings");
+    let Request::Http(legacy) = coll.load("Apifox demo/legacy-call.toml").unwrap() else {
+        panic!("expected http")
+    };
+    assert_eq!(legacy.url, "{{baseUrl}}/legacy");
+    let envs = sendito_store::env::Envs::new(
+        dir.path(),
+        "test",
+        std::sync::Arc::new(sendito_store::env::MemoryKeychain::default()),
+    );
+    assert!(envs.list().iter().any(|e| e == "dev"));
+    assert!(envs.list().iter().any(|e| e == "stage"));
+}
+
+#[test]
 fn cli_imports_a_yaak_workspace() {
     let dir = tempfile::tempdir().unwrap();
     sendito_store::init::init(dir.path()).unwrap();

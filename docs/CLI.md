@@ -524,10 +524,13 @@ Imports a Postman Collection v2.1 JSON, an Insomnia v4/v5 JSON export, a
 Bruno collection directory, a Thunder Client collection (a
 `thunder-tests/` directory, a `thunderCollection.json` file or an exported
 document), a Hoppscotch collection (an exported collection or environment
-JSON file), a Yaak workspace (a directory of synced `*.yaml` files or an
-exported JSON document), an OpenAPI 3.x or Swagger 2.0 document (JSON, or
-YAML with a `.yaml`/`.yml` extension), a `.http`/`.rest` file (with the
-environments of the `http-client.env.json` next to it), or a HAR file.
+JSON file), an Apifox export (an OpenAPI document with the `x-apifox-folder`
+and `x-apifox-project` extensions, with the environments of the
+`api.environments.json` file next to it), a Yaak workspace (a directory of
+synced `*.yaml` files or an exported JSON document), an OpenAPI 3.x or
+Swagger 2.0 document (JSON, or YAML with a `.yaml`/`.yml` extension), a
+`.http`/`.rest` file (with the environments of the `http-client.env.json`
+next to it), or a HAR file.
 
 | Flag | Meaning |
 |---|---|

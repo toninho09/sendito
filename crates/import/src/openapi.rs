@@ -25,9 +25,66 @@ pub fn is_swagger(doc: &Value) -> bool {
     doc.get("swagger").is_some()
 }
 
+/// Whether `doc` is an Apifox export: an OpenAPI document with the
+/// `x-apifox-project` field, or one whose operations carry
+/// `x-apifox-folder`.
+pub fn is_apifox(doc: &Value) -> bool {
+    is_openapi(doc)
+        && (doc.get("x-apifox-project").is_some()
+            || doc
+                .get("paths")
+                .and_then(Value::as_object)
+                .map(|paths| {
+                    paths.values().any(|item| {
+                        METHODS.iter().any(|m| {
+                            item.get(m)
+                                .map(|op| op.get("x-apifox-folder").is_some())
+                                .unwrap_or(false)
+                        })
+                    })
+                })
+                .unwrap_or(false))
+}
+
+/// Splits an Apifox `x-apifox-folder` value into folder names. `/`
+/// separates the levels; `\/` and `\\` are the literal characters.
+fn folder_split(s: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    let mut escaped = false;
+    for c in s.chars() {
+        if escaped {
+            if c != '/' && c != '\\' {
+                cur.push('\\');
+            }
+            cur.push(c);
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if c == '/' {
+            if !cur.trim().is_empty() {
+                parts.push(cur.trim().to_string());
+            }
+            cur.clear();
+        } else {
+            cur.push(c);
+        }
+    }
+    if escaped {
+        cur.push('\\');
+    }
+    if !cur.trim().is_empty() {
+        parts.push(cur.trim().to_string());
+    }
+    parts
+}
+
 struct Ctx<'a> {
     doc: &'a Value,
     swagger: bool,
+    /// The document is an Apifox export: folders come from
+    /// `x-apifox-folder`, not from the tags.
+    apifox: bool,
     skipped: Vec<Skipped>,
     /// Path parameters, as collection variables (name, sample value).
     path_vars: Vec<(String, String)>,
@@ -202,6 +259,7 @@ pub fn import(doc: &Value) -> Result<ImportResult, String> {
     let mut ctx = Ctx {
         doc,
         swagger,
+        apifox: is_apifox(doc),
         skipped: Vec::new(),
         path_vars: Vec::new(),
         auth_vars: BTreeSet::new(),
@@ -242,8 +300,20 @@ pub fn import(doc: &Value) -> Result<ImportResult, String> {
                 .and_then(|t| t.first())
                 .and_then(Value::as_str)
                 .map(str::to_string);
-            let label = match &tag {
-                Some(t) => format!("{t} / {name}"),
+            // An Apifox export puts the operation in its `x-apifox-folder`
+            // chain (a `/`-separated path). Otherwise the first tag names
+            // the folder.
+            let folder_parts = if ctx.apifox {
+                op.get("x-apifox-folder")
+                    .or_else(|| item.get("x-apifox-folder"))
+                    .and_then(Value::as_str)
+                    .map(folder_split)
+                    .unwrap_or_default()
+            } else {
+                tag.clone().map(|t| vec![t]).unwrap_or_default()
+            };
+            let label = match folder_parts.last() {
+                Some(_) => format!("{} / {name}", folder_parts.join(" / ")),
                 None => name.clone(),
             };
             let (mut req, examples) = operation(
@@ -269,21 +339,29 @@ pub fn import(doc: &Value) -> Result<ImportResult, String> {
             .filter(|t| !t.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n");
-            let folder = match tag {
-                Some(t) => {
-                    let i = match root.folders.iter().position(|f| f.name == t) {
-                        Some(i) => i,
-                        None => {
-                            let mut f = ImportFolder {
-                                name: t,
-                                ..Default::default()
-                            };
-                            f.settings.description = tag_description(doc, &f.name);
-                            root.folders.push(f);
-                            root.folders.len() - 1
-                        }
-                    };
-                    &mut root.folders[i]
+            let folder = match folder_parts.last() {
+                Some(_) => {
+                    // Find or create the folder chain; the tag description
+                    // only applies to a top-level tag folder.
+                    let mut cur = &mut root;
+                    for (i, part) in folder_parts.iter().enumerate() {
+                        let i = match cur.folders.iter().position(|f| f.name == *part) {
+                            Some(i) => i,
+                            None => {
+                                let mut f = ImportFolder {
+                                    name: part.clone(),
+                                    ..Default::default()
+                                };
+                                if i == 0 && !ctx.apifox {
+                                    f.settings.description = tag_description(doc, &f.name);
+                                }
+                                cur.folders.push(f);
+                                cur.folders.len() - 1
+                            }
+                        };
+                        cur = &mut cur.folders[i];
+                    }
+                    cur
                 }
                 None => &mut root,
             };
@@ -1066,5 +1144,75 @@ components:
         };
         assert!(h.origin.as_ref().unwrap().operation.is_none());
         assert!(h.url.contains("/orders"));
+    }
+
+    const APIFOX: &str = include_str!("../../../tests/fixtures/apifox/api.json");
+
+    fn apifox_json() -> Value {
+        serde_json::from_str(APIFOX).unwrap()
+    }
+
+    #[test]
+    fn detects_apifox_and_not_others() {
+        assert!(is_apifox(&apifox_json()));
+        assert!(!is_apifox(&yaml(PETSTORE)));
+        // The `x-apifox-folder` field on one operation is enough.
+        let doc = yaml(
+            "openapi: 3.0.0\ninfo: {title: t}\npaths:\n  /a:\n    get:\n      x-apifox-folder: G\n      responses: {\"200\": {description: ok}}",
+        );
+        assert!(is_apifox(&doc));
+    }
+
+    #[test]
+    fn imports_the_apifox_folders() {
+        let r = import(&apifox_json()).unwrap();
+        assert_eq!(r.root.name, "Apifox demo");
+        // Two operations in two different folders, one of them nested.
+        let users = r.root.folders.iter().find(|f| f.name == "Users").unwrap();
+        assert!(users.requests.iter().any(|(n, _)| n == "list-users"));
+        let admin = r.root.folders.iter().find(|f| f.name == "Admin").unwrap();
+        let settings = admin.folders.iter().find(|f| f.name == "Settings").unwrap();
+        assert!(settings.requests.iter().any(|(n, _)| n == "get-settings"));
+        // An operation without the extension stays at the root and its tag
+        // does not become a folder.
+        assert!(r.root.requests.iter().any(|(n, _)| n == "legacy-call"));
+        assert!(!r.root.folders.iter().any(|f| f.name == "legacy-tag"));
+        assert_eq!(r.root.folders.len(), 2);
+    }
+
+    #[test]
+    fn imports_the_apifox_environments() {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = dir.path().join("api.json");
+        std::fs::write(&spec, APIFOX).unwrap();
+        std::fs::write(
+            dir.path().join("api.environments.json"),
+            include_str!("../../../tests/fixtures/apifox/api.environments.json"),
+        )
+        .unwrap();
+        let (format, r) = crate::import_path(&spec).unwrap();
+        assert_eq!(format, crate::ImportFormat::Apifox);
+        assert_eq!(
+            r.environments
+                .iter()
+                .map(|e| e.name.as_str())
+                .collect::<Vec<_>>(),
+            ["dev", "stage"]
+        );
+        let dev = r.environments.iter().find(|e| e.name == "dev").unwrap();
+        assert_eq!(
+            dev.variables,
+            vec![
+                ("baseUrl".to_string(), "http://localhost:8080".to_string()),
+                ("token".to_string(), "t0k3n".to_string()),
+                ("page".to_string(), "1".to_string())
+            ]
+        );
+        // Without the sibling file the spec imports the same way.
+        let lone = dir.path().join("lone.json");
+        std::fs::write(&lone, APIFOX).unwrap();
+        let (format, r) = crate::import_path(&lone).unwrap();
+        assert_eq!(format, crate::ImportFormat::Apifox);
+        assert!(r.environments.is_empty());
     }
 }

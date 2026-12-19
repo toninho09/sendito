@@ -1,0 +1,34 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Apifox demo", "version": "1.0.0" },
+  "x-apifox-project": { "id": "p1", "name": "Demo project" },
+  "servers": [{ "url": "http://localhost" }],
+  "tags": [{ "name": "legacy-tag", "description": "A tag that is not a folder" }],
+  "paths": {
+    "/users": {
+      "get": {
+        "operationId": "list-users",
+        "summary": "List users",
+        "tags": ["users-tag"],
+        "x-apifox-folder": "Users",
+        "responses": { "200": { "description": "ok" } }
+      }
+    },
+    "/settings": {
+      "get": {
+        "operationId": "get-settings",
+        "summary": "Get settings",
+        "x-apifox-folder": "Admin/Settings",
+        "responses": { "200": { "description": "ok" } }
+      }
+    },
+    "/legacy": {
+      "get": {
+        "operationId": "legacy-call",
+        "summary": "Legacy call",
+        "tags": ["legacy-tag"],
+        "responses": { "200": { "description": "ok" } }
+      }
+    }
+  }
+}

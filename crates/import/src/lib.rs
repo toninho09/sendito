@@ -81,6 +81,7 @@ pub enum ImportFormat {
     ThunderClient,
     Yaak,
     Hoppscotch,
+    Apifox,
 }
 
 impl ImportFormat {
@@ -96,6 +97,7 @@ impl ImportFormat {
             Self::ThunderClient => "Thunder Client",
             Self::Yaak => "Yaak",
             Self::Hoppscotch => "Hoppscotch",
+            Self::Apifox => "Apifox",
         }
     }
 }
@@ -228,9 +230,12 @@ pub(crate) fn kv_list(v: Option<&Value>) -> Vec<KeyValue> {
         .unwrap_or_default()
 }
 
-/// An OpenAPI or Swagger document as an import.
+/// An OpenAPI or Swagger document as an import. An Apifox export is an
+/// OpenAPI document with `x-apifox-folder` or `x-apifox-project` fields.
 fn import_openapi(doc: &serde_json::Value) -> Result<(ImportFormat, ImportResult), String> {
-    let format = if openapi::is_swagger(doc) {
+    let format = if openapi::is_apifox(doc) {
+        ImportFormat::Apifox
+    } else if openapi::is_swagger(doc) {
         ImportFormat::Swagger
     } else {
         ImportFormat::OpenApi
@@ -297,7 +302,7 @@ pub fn import_path(path: &std::path::Path) -> Result<(ImportFormat, ImportResult
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
-    match ext.as_str() {
+    let (format, mut result) = match ext.as_str() {
         "http" | "rest" => http_file::import_path(path, &text).map(|r| (ImportFormat::HttpFile, r)),
         "yaml" | "yml" => {
             let value: serde_json::Value =
@@ -308,6 +313,84 @@ pub fn import_path(path: &std::path::Path) -> Result<(ImportFormat, ImportResult
             import_openapi(&value)
         }
         _ => import_json(&text),
+    }?;
+    if format == ImportFormat::Apifox {
+        apifox_environments(path, &mut result);
+    }
+    Ok((format, result))
+}
+
+/// Reads the `<stem>.environments.json` file that sits next to an Apifox
+/// spec. A missing file imports no environment.
+fn apifox_environments(path: &std::path::Path, result: &mut ImportResult) {
+    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+        return;
+    };
+    let env_path = path.with_file_name(format!("{stem}.environments.json"));
+    let Ok(text) = std::fs::read_to_string(&env_path) else {
+        return;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        result.skipped.push(Skipped {
+            item: env_path.display().to_string(),
+            reason: "the Apifox environments file is not valid JSON".into(),
+        });
+        return;
+    };
+    let list = match value.get("environments").and_then(|e| e.as_array()) {
+        Some(list) => Some(list),
+        None => value.as_array(),
+    };
+    for item in list.into_iter().flatten() {
+        let Some(name) = item
+            .get("name")
+            .and_then(|n| n.as_str())
+            .filter(|n| !n.is_empty())
+        else {
+            continue;
+        };
+        let mut variables = Vec::new();
+        if let Some(url) = item
+            .get("serverList")
+            .and_then(|s| s.as_array())
+            .and_then(|s| s.first())
+            .and_then(|s| s.get("url"))
+            .and_then(|u| u.as_str())
+            .filter(|u| !u.is_empty())
+        {
+            variables.push(("baseUrl".into(), url.to_string()));
+        }
+        let vars_list = ["variableList", "envVariableList", "variables"]
+            .iter()
+            .find_map(|n| {
+                item.get(n)
+                    .and_then(|v| v.as_array())
+                    .filter(|a| !a.is_empty())
+            });
+        for var in vars_list.into_iter().flatten() {
+            let Some(key) = var
+                .get("key")
+                .or_else(|| var.get("name"))
+                .and_then(|k| k.as_str())
+                .filter(|k| !k.is_empty())
+            else {
+                continue;
+            };
+            let value = match var.get("value").or_else(|| var.get("initialValue")) {
+                Some(serde_json::Value::String(s)) => s.clone(),
+                Some(other) => other.to_string(),
+                None => continue,
+            };
+            if !variables.iter().any(|(n, _)| n == key) {
+                variables.push((key.to_string(), value));
+            }
+        }
+        if !result.environments.iter().any(|e| e.name == name) {
+            result.environments.push(ImportEnvironment {
+                name: name.into(),
+                variables,
+            });
+        }
     }
 }
 

@@ -1,0 +1,19 @@
+{
+  "environments": [
+    {
+      "id": "env1",
+      "name": "dev",
+      "serverList": [{ "url": "http://localhost:8080" }],
+      "variableList": [
+        { "key": "token", "value": "t0k3n" },
+        { "key": "page", "value": "1" }
+      ]
+    },
+    {
+      "id": "env2",
+      "name": "stage",
+      "serverList": [{ "url": "http://stage.local" }],
+      "variableList": []
+    }
+  ]
+}

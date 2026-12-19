@@ -234,7 +234,7 @@ Tests: corpus cookie cases, `tests/integration.rs` (secret hygiene),
 | curl export | `crates/import/src/curl.rs::export` | Secret placeholders unless `include_secrets` |
 | `.http` export | `crates/import/src/http_file.rs::export` | Boundary escalation, `< path` file bodies |
 | `.http` import | `crates/import/src/http_file.rs::import`, `import_path` | `http-client.env.json` environments |
-| OpenAPI 3.x and Swagger 2.0 import | `crates/import/src/openapi.rs::import` | YAML read by `crates/import/src/lib.rs::import_path`; bodies from `crates/core/src/json_schema.rs::sample` |
+| OpenAPI 3.x and Swagger 2.0 import | `crates/import/src/openapi.rs::import` | YAML read by `crates/import/src/lib.rs::import_path`; bodies from `crates/core/src/json_schema.rs::sample`; Apifox folders from `x-apifox-folder` (`is_apifox`), environments from the sibling `api.environments.json` |
 | HAR import | `crates/import/src/har.rs::import` | Read by `crates/import/src/lib.rs::import_json` (`log.entries`) |
 | Thunder Client collection | `crates/import/src/thunder_client.rs::import` | The `thunderCollection.json` array, the export document and `thunderEnvironment.json` |
 | Hoppscotch collection | `crates/import/src/hoppscotch.rs::import_collection` | `v`-numbered document, `authType` auth, `body.contentType`; environments are separate exports (`import_environment`) |

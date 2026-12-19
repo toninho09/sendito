@@ -4,6 +4,12 @@
 
 ### Quality-of-life
 
+* Apifox exports import: an OpenAPI document with the `x-apifox-folder` or
+  `x-apifox-project` extension is recognized as Apifox, the folder chain of
+  each operation comes from `x-apifox-folder` (an operation without it stays
+  at the root and its tags are ignored), and the `api.environments.json`
+  file next to the spec becomes selectable environments. A document without
+  the extensions imports as plain OpenAPI as before.
 * Hoppscotch collections import: an exported collection document (one
   collection, a list, or the `v`-numbered export) becomes requests, nested
   folders, descriptions, saved examples and basic/bearer/API-key auth, and
