@@ -3142,6 +3142,36 @@ fn flow_top_bar_menu_and_quit_buttons() {
     assert!(!h.app.quit);
 }
 
+/// Discarding an earlier tab during a quit keeps the active tab at its new
+/// index, so the saved session names the tab the user was on.
+#[test]
+fn flow_quit_keeps_the_active_tab_after_discarding_an_earlier_tab() {
+    use sendito_ui::app::Focus;
+    use sendito_ui::overlay::{Overlay, TabChoice};
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "health");
+    h.app.focus = Focus::Bar(1);
+    h.type_text("x");
+    let dirty = h.app.tab().must().id;
+    open(&mut h, "list users");
+    let active = h.app.tab().must().id;
+    open(&mut h, "get order");
+    assert_ne!(h.app.tab().must().id, active);
+    h.key("ctrl+w p");
+    assert_eq!(h.app.tab().must().id, active);
+    h.key("ctrl+q");
+    let Some(Overlay::DirtyTabs(ref d)) = h.app.overlay else {
+        panic!("the quit dialog is not open")
+    };
+    assert_eq!(d.rows, vec![(dirty, TabChoice::Save)]);
+    h.key("d enter");
+    assert!(h.app.quit);
+    assert_eq!(h.app.tabs.len(), 2);
+    assert_eq!(h.app.tabs[h.app.active].id, active);
+    assert_eq!(h.app.session().active_tab, 0);
+}
+
 /// A quit with unsaved tabs opens the "Close tabs?" dialog. Each row chooses
 /// `save` or `discard`: `save` writes the file, an unnamed tab asks for a
 /// name first, `discard` drops the tab before the session is written, and
@@ -6549,6 +6579,35 @@ fn flow_tree_marks_and_clear() {
     h.key("c");
     assert!(h.app.tree.marked.is_empty());
     assert!(h.screen().contains("marks cleared"));
+}
+
+/// A marked move checks the request file name: a request with the same name
+/// in the target folder stops the move before any item goes.
+#[test]
+fn flow_move_marked_items_detects_a_request_name_conflict() {
+    use sendito_ui::app::{Focus, SidebarMode};
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    common::write(
+        h.dir.path(),
+        "Orders/list users.toml",
+        "kind = \"http\"\nmethod = \"GET\"\nurl = \"http://127.0.0.1:9/orders\"\n",
+    );
+    h.app.focus = Focus::Sidebar;
+    h.app.sidebar_mode = SidebarMode::Tree;
+    assert!(h.app.tree.select_rel("Users/list users.toml"));
+    h.key("space");
+    assert!(h.app.tree.select_rel("Users/create user.toml"));
+    h.key("space");
+    assert_eq!(h.app.tree.marked.len(), 2);
+    h.key("m");
+    h.type_text("Orders");
+    h.key("enter");
+    let (msg, _, _) = h.app.status.as_ref().must();
+    assert!(msg.starts_with("not moved: target exists"), "{msg}");
+    assert!(h.dir.path().join("Users/list users.toml").is_file());
+    assert!(h.dir.path().join("Users/create user.toml").is_file());
+    assert!(!h.dir.path().join("Orders/create user.toml").exists());
 }
 
 #[test]

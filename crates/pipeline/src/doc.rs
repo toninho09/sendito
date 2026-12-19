@@ -423,9 +423,6 @@ pub fn json_pointer(jq_path: &str) -> Option<String> {
             }
         }
         if let Some(bracket) = rest.strip_prefix('[') {
-            // A quoted key `["k"]` or an array index `[0]`. The source text
-            // of a key has the escapes of JSON: the quote that no backslash
-            // escapes ends the key, and the key decodes.
             // A quoted key `["k"]` or an array index `[0]`. The source
             // text of the key has the escapes of JSON: the quote that no
             // backslash escapes ends the key, and the key decodes.

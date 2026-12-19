@@ -307,7 +307,8 @@ impl App {
         }
         let mut conflicts = Vec::new();
         for rel in &rels {
-            let dest = sendito_store::collection::join_rel(folder, name_of(rel));
+            let file = rel.rsplit('/').next().unwrap_or(rel.as_str());
+            let dest = sendito_store::collection::join_rel(folder, file);
             if self.project.coll.abs(&dest).exists() {
                 conflicts.push(dest);
             }

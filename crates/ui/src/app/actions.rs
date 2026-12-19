@@ -761,7 +761,7 @@ impl App {
             .filter(|(_, c)| *c == TabChoice::Discard)
             .map(|(id, _)| *id)
             .collect();
-        let active_kept = self.tab().is_none_or(|t| !discarded.contains(&t.id));
+        let active_id = self.tab().map(|t| t.id);
         for t in &mut self.tabs {
             if discarded.contains(&t.id)
                 && let Some(r) = t.running.take()
@@ -770,9 +770,9 @@ impl App {
             }
         }
         self.tabs.retain(|t| !discarded.contains(&t.id));
-        if !active_kept {
-            self.active = self.active.min(self.tabs.len().saturating_sub(1));
-        }
+        self.active = active_id
+            .and_then(|id| self.tabs.iter().position(|t| t.id == id))
+            .unwrap_or(self.active.min(self.tabs.len().saturating_sub(1)));
         self.session_dirty = true;
         self.quit = true;
     }

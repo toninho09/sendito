@@ -1,13 +1,13 @@
 //! Response validation against the OpenAPI operation of an `[origin]`.
 //!
-//! The spec is read from `origin.file` (relative to the collection root) on
-//! every send: the check follows the spec on disk, not a cached copy. The
-//! response schema is picked by status code and media type, the OpenAPI
-//! schema keywords are turned into JSON Schema 2020-12, and the body is
-//! checked against it. The result is one `schema` assertion. When the check
+//! The spec is read from `origin.file` (relative to the collection root, or
+//! absolute) on every send: the check follows the spec on disk, not a cached
+//! copy. The response schema is picked by status code and media type, the
+//! OpenAPI schema keywords are turned into JSON Schema 2020-12, and the body
+//! is checked against it. The result is one `schema` assertion. When the check
 //! cannot run, no assertion appears.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -28,10 +28,14 @@ pub fn response_check(
     if origin.file.is_empty() || root.as_os_str().is_empty() {
         return None;
     }
-    let path = origin
-        .file
-        .split('/')
-        .fold(root.to_path_buf(), |p, part| p.join(part));
+    let path = if Path::new(&origin.file).is_absolute() {
+        PathBuf::from(&origin.file)
+    } else {
+        origin
+            .file
+            .split('/')
+            .fold(root.to_path_buf(), |p, part| p.join(part))
+    };
     let text = std::fs::read_to_string(path).ok()?;
     // YAML is a superset of JSON: one parser reads both spellings.
     let doc: Value = serde_norway::from_str(&text).ok()?;
@@ -391,6 +395,22 @@ paths:
         assert!(!r.pass);
         assert!(r.actual.contains("/items/0/id"), "{}", r.actual);
         assert!(r.actual.contains("is not of type"), "{}", r.actual);
+    }
+
+    #[test]
+    fn an_absolute_spec_path_validates() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let spec_path = outside.path().join("spec.yaml");
+        std::fs::write(&spec_path, spec("openapi: 3.1.0", "integer")).unwrap();
+        let o = Origin {
+            file: spec_path.to_string_lossy().into_owned(),
+            ..origin()
+        };
+        let headers = vec![("Content-Type".to_string(), "application/json".to_string())];
+        let body = br#"{"items": [{"id": 1}]}"#;
+        let r = response_check(Some(&o), dir.path(), &view(200, &headers, body)).unwrap();
+        assert!(r.pass);
     }
 
     #[test]

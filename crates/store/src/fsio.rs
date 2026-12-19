@@ -76,12 +76,10 @@ fn sync_dir(_dir: &Path) {
 pub(crate) fn append_jsonl(path: &Path, line: &str, max_bytes: u64) -> Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     with_dir_lock(dir, || {
-        let mut f = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .read(true)
-            .open(path)
-            .map_err(|e| StoreError::io(path, e))?;
+        let mut options = OpenOptions::new();
+        options.create(true).append(true).read(true);
+        owner_only(&mut options);
+        let mut f = options.open(path).map_err(|e| StoreError::io(path, e))?;
         crate::collection::make_private(path);
         let mut out = String::with_capacity(line.len() + 2);
         if f.metadata().is_ok_and(|m| m.len() > 0) && !ends_with_newline(path) {

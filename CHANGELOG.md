@@ -71,6 +71,8 @@
   environments (non-secret plain values), examples, snippets, descriptions and
   history responses (masked and bounded), with `@body`, `@header`, `@script`,
   `@env`, `@folder`, `@desc`, `@example`, `@history` and `@snippet` prefixes.
+* TLS uses the `aws-lc-rs` crypto backend in rustls (replacing `ring`), for
+  HTTP, gRPC, WebSocket and MQTT connections.
 * Local diagnostics after a typing pause (JSON, GraphQL, Lua, JSONPath, XPath,
   regex, jq bar and placeholders) with a Problems list and jump; `Ctrl+W /` or
   `:comment` comments/uncomments selected lines in GraphQL and Lua.

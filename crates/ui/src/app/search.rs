@@ -43,6 +43,8 @@ impl App {
         self.search_due = Some(Instant::now() + Duration::from_millis(300));
     }
 
+    /// Runs the search whose typing pause ended. Returns whether a search
+    /// started.
     pub(super) fn run_search_due(&mut self, now: Instant) -> bool {
         if self.search_due.is_none_or(|d| now < d) {
             return false;
@@ -97,7 +99,7 @@ impl App {
             });
         });
         self.search_job = Some(job);
-        false
+        true
     }
 
     pub(super) fn on_search(
