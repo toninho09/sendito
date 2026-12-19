@@ -80,6 +80,7 @@ here.
 | Folder inheritance (auth, headers, variables, scripts) | `crates/core/src/inherit.rs::apply` | `var_layers`; applied once per send by `crates/pipeline/src/runner/scope.rs::with_folders` |
 | Completion shape of a message or tool input | `crates/core/src/complete.rs` | Shared by gRPC and MCP editors |
 | A sample value from a JSON Schema (MCP argument template, OpenAPI bodies) | `crates/core/src/json_schema.rs` | `sample`, `object_template` |
+| The `schema` assertion of an `[origin]` request (body vs the OpenAPI operation) | `crates/core/src/schema.rs::response_check` | Spec read per send; `to_2020_12` converts 3.0 keywords; runs in `crates/pipeline/src/runner/http.rs` before the assert scrub |
 | Sent pipeline (scope → pre → resolve → send → extract/assert → history) | `crates/pipeline/src/runner/` | Used identically by the TUI and `sendito run` |
 | Why a send failed and what to change (`Hint`, `Context`; the one place that reads an error text) | `crates/pipeline/src/diagnose.rs` | Each runner calls a classifier where it turns an error into text (`runner/http.rs::http_hint`, the `fail` closures, the `Done` updates); `Suite` entries and the JSON report carry `hint`; the TUI shows `short` in the status line and `fix` in the pane (`crates/ui/src/app/ingest.rs`, `text.rs::short_error` / `explain_error`) |
 

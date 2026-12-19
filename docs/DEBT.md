@@ -81,6 +81,10 @@ allows `accept` as a transport header.
   `sendito run`, not in the UI. A request that
   fails does not stop the run unless `--fail-fast` is given, and a request with
   unresolved variables is reported as an error and skipped.
+* The `schema` check of an `[origin]` request follows only `$ref`s inside the
+  spec file: it rewrites `#/components/schemas/…` to `$defs` and skips the
+  check when a ref points to another file or URL. OpenAPI 2 (Swagger) specs
+  and responses the spec does not describe do not check either.
 * Postman import covers v2.1 collections; OAuth 2 auth and a JWT private key are
   not imported (reported). Bruno and Insomnia imports
   cover supported HTTP requests and environments, not arbitrary scripts or template

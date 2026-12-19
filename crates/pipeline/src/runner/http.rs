@@ -506,6 +506,13 @@ pub(super) async fn exec_http_inner(
                 &mut results,
                 &cookie_secrets,
             );
+            // An `[origin]` adds its `schema` assertion before the scrub:
+            // the error text may echo body secrets.
+            if let Some(check) =
+                sendito_core::schema::response_check(req.origin.as_ref(), &ctx.root, &view)
+            {
+                results.asserts.push(check);
+            }
             // `$response` reads the last response of a saved request.
             if let Some(path) = &ctx.path {
                 let kept = Cached {

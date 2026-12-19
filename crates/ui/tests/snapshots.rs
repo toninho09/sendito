@@ -101,6 +101,16 @@ fn snap(name: &str, h: &mut Harness) {
 }
 
 fn fake_response(h: &mut Harness, body: &str, status: u16) {
+    fake_response_with(h, body, status, vec![]);
+}
+
+/// Like [`fake_response`], with extra assertions appended to the results.
+fn fake_response_with(
+    h: &mut Harness,
+    body: &str,
+    status: u16,
+    extra: Vec<sendito_core::script::AssertResult>,
+) {
     let id = h.app.tabs[h.app.active].id;
     let headers = vec![
         ("content-type".to_string(), "application/json".to_string()),
@@ -151,18 +161,22 @@ fn fake_response(h: &mut Harness, body: &str, status: u16) {
             var: "token".into(),
             value: Ok(sendito_core::VarValue::secret("abc")),
         }],
-        asserts: vec![
-            sendito_core::script::AssertResult {
-                label: "status == 200".into(),
-                pass: status == 200,
-                actual: status.to_string(),
-            },
-            sendito_core::script::AssertResult {
-                label: "$.count > 1".into(),
-                pass: true,
-                actual: "2".into(),
-            },
-        ],
+        asserts: {
+            let mut asserts = vec![
+                sendito_core::script::AssertResult {
+                    label: "status == 200".into(),
+                    pass: status == 200,
+                    actual: status.to_string(),
+                },
+                sendito_core::script::AssertResult {
+                    label: "$.count > 1".into(),
+                    pass: true,
+                    actual: "2".into(),
+                },
+            ];
+            asserts.extend(extra);
+            asserts
+        },
         ..Default::default()
     };
     let outcome = HttpOutcome {
@@ -525,6 +539,26 @@ fn response_views() {
         fake_response(h, "{\"error\":\"not found\"}", 404);
         h.key("alt+1");
         snap_in(Area::Response, "resp_404", h);
+    });
+}
+
+/// The Results tab shows the `schema` assertion of an `[origin]` request.
+#[test]
+fn response_schema_assert() {
+    each_small(|h| {
+        open(h, "list users");
+        fake_response_with(
+            h,
+            BODY,
+            200,
+            vec![sendito_core::script::AssertResult {
+                label: "schema".into(),
+                pass: false,
+                actual: "/items/0/id: 1 is not of type \"string\"".into(),
+            }],
+        );
+        h.key("ctrl+w j alt+4");
+        snap_in(Area::Response, "resp_schema", h);
     });
 }
 

@@ -1,0 +1,22 @@
+---
+source: crates/ui/tests/snapshots.rs
+expression: screen
+---
+╭─ Body  Headers  Timing  Results 2/3 ✗  Diff ───────────────────── 200 OK  14 ms 219 B ─╮
+│ Assertions: 2/3 passed                                                                 │
+│   ✓ PASS  status == 200                                                                │
+│   ✓ PASS  $.count > 1                                                                  │
+│   ✗ FAIL  schema   (actual: /items/0/id: 1 is not of type "string")                    │
+│                                                                                        │
+│ Extracted variables:                                                                   │
+│   token = ••••••                                                                       │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+│                                                                                        │
+╰──────────────────────────────────────────────────────────────────────── Ln 1/9 · wrap ─╯

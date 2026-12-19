@@ -902,7 +902,12 @@ collection):
   same file again updates the requests it still has — the generated URL,
   params, headers and body follow the spec, the rest of the file keeps the
   user's edits — and lists the requests the spec dropped under
-  "Needs action".
+  "Needs action". A request with an `[origin]` table also validates every
+  response against its operation: the body is checked against the schema of
+  the status code and media type the spec describes, and the result is a
+  `schema` assertion in the Results tab (a failure names the JSON pointer).
+  The spec is read from disk on every send, so a re-imported spec takes
+  effect without reopening the request.
 * **`.http` / `.rest` file** (JetBrains HTTP client, VS Code REST Client) —
   `###` blocks, `@name = value` variables, `# @name`, `# @timeout`,
   `# @no-redirect`, multi-line queries, headers, JSON / form / raw / `< file`
@@ -1412,6 +1417,11 @@ that file has an error.
   prints a report to stdout and `--report-file junit=results.xml` writes one to
   a file (repeat it for several formats); `--no-history` and `--no-cookies` control history and the
   cookie jar for the run.
+* **Schema checks**: a request with an `[origin]` table (an OpenAPI import)
+  validates its response body against the operation's schema in the spec —
+  exact status code, then the `2XX` class, then `default`; the media type of
+  the response, then `*/*`. A failed check is a failed assertion: it fails
+  the run (exit 1) and appears in every report.
 * **Retry, repeat and delay**: `[options] retry` and `retry_interval_ms` (or
   `--retry N`) send a request again after an error or a failed assertion;
   `--repeat N` runs the folder N times and `--delay ms` waits between two

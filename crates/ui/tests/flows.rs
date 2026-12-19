@@ -1208,6 +1208,41 @@ fn flow_response_tab_bar_keys() {
     assert_eq!(h.app.focus, Focus::RespBody);
 }
 
+/// An `[origin]` request validates the response against the spec: the
+/// schema assertion passes or fails on the Results tab, and the spec is
+/// read again on every send.
+#[test]
+fn flow_schema_check_follows_the_spec_on_every_send() {
+    let s = servers();
+    let mut h = harness(&s, 100, 30);
+    let spec = |id_type: &str| {
+        format!(
+            "openapi: 3.0.0\ninfo:\n  title: Demo\n  version: '1'\npaths:\n  /json/50:\n    get:\n      responses:\n        '200':\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  items:\n                    type: array\n                    items:\n                      type: object\n                      properties:\n                        id:\n                          type: {id_type}\n"
+        )
+    };
+    common::write(h.dir.path(), "spec.yaml", &spec("integer"));
+    common::write(
+        h.dir.path(),
+        "S/list items.toml",
+        "kind = \"http\"\nurl = \"{{base_url}}/json/50\"\n\n[origin]\nfile = \"spec.yaml\"\nmethod = \"GET\"\npath = \"/json/50\"\n",
+    );
+    h.app.rescan();
+    open(&mut h, "list items");
+    // The echo body has numeric ids: the schema passes.
+    h.key("f5");
+    h.wait_idle(10);
+    h.key("ctrl+w j alt+4");
+    let sc = h.screen();
+    assert!(sc.contains("PASS  schema"), "{sc}");
+    // The spec is read again per send: a stricter type fails now.
+    common::write(h.dir.path(), "spec.yaml", &spec("string"));
+    h.key("f5");
+    h.wait_idle(10);
+    let sc = h.screen();
+    assert!(sc.contains("FAIL  schema"), "{sc}");
+    assert!(sc.contains("/items/0/id"), "{sc}");
+}
+
 /// The horizontal wheel, and Shift with the wheel, scroll the response
 /// sideways while it does not wrap; with wrap on they do nothing.
 #[test]

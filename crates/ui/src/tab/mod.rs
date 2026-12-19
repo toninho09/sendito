@@ -267,6 +267,11 @@ impl Tab {
 
     pub fn refresh_model(&mut self) {
         self.model = self.ed.to_request();
+        // The `[origin]` table has no editor: the model keeps the saved one,
+        // so the tab is not dirty and a send validates against the spec.
+        if let (Request::Http(m), Some(Request::Http(s))) = (&mut self.model, self.saved.as_ref()) {
+            m.origin = s.origin.clone();
+        }
         self.is_dirty = self.saved.as_ref() != Some(&self.model);
     }
 

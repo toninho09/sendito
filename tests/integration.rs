@@ -985,6 +985,96 @@ fn cli_runs_a_folder_and_chains_variables() {
     });
 }
 
+/// A request with an `[origin]` validates its response against the spec,
+/// which is read again on every run: a valid body passes, an invalid one
+/// fails the run and names the pointer.
+#[test]
+fn cli_run_validates_the_response_schema_of_an_origin() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    rt.block_on(async {
+        let echo = sendito_testkit::http_echo::start().await.unwrap();
+        sendito_store::init::init(dir.path()).unwrap();
+        std::fs::create_dir_all(dir.path().join("Api")).unwrap();
+        std::fs::write(
+            dir.path().join(".sendito/environments/local.toml"),
+            format!("[variables]\nbase_url = \"{}\"\n", echo.url()),
+        )
+        .unwrap();
+        let spec = |id_type: &str| {
+            format!(
+                "openapi: 3.0.0\ninfo:\n  title: Demo\n  version: '1'\npaths:\n  /json/50:\n    get:\n      responses:\n        '200':\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  items:\n                    type: array\n                    items:\n                      type: object\n                      properties:\n                        id:\n                          type: {id_type}\n"
+            )
+        };
+        std::fs::write(dir.path().join("spec.yaml"), spec("integer")).unwrap();
+        std::fs::write(
+            dir.path().join("Api/get items.toml"),
+            "kind = \"http\"\nurl = \"{{base_url}}/json/50\"\n\n[origin]\nfile = \"spec.yaml\"\nmethod = \"GET\"\npath = \"/json/50\"\n",
+        )
+        .unwrap();
+
+        let run = |args: &[&str]| {
+            std::process::Command::new(env!("CARGO_BIN_EXE_sendito"))
+                .current_dir(dir.path())
+                .args(args)
+                .env("SENDITO_KEYCHAIN", "memory")
+                .output()
+                .unwrap()
+        };
+
+        // The echo body has numeric ids: the schema assertion passes (one
+        // assertion, zero failed).
+        let out = run(&[
+            "run",
+            "Api",
+            "--env",
+            "local",
+            "--no-history",
+            "--report",
+            "json",
+        ]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let report: serde_json::Value =
+            serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(report["passed"], 1, "{report}");
+        let entry = &report["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["path"] == "Api/get items.toml")
+            .unwrap();
+        assert_eq!(entry["asserts"], 1, "{report}");
+        assert_eq!(entry["failed_asserts"], 0, "{report}");
+
+        // The spec is read again per run: a stricter type fails with the
+        // pointer of the first offending item, and the run exits 1.
+        std::fs::write(dir.path().join("spec.yaml"), spec("string")).unwrap();
+        let out = run(&[
+            "run",
+            "Api",
+            "--env",
+            "local",
+            "--no-history",
+            "--report",
+            "json",
+        ]);
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("✗ schema"), "{stderr}");
+        assert!(stderr.contains("/items/0/id"), "{stderr}");
+        let report: serde_json::Value =
+            serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(report["failed"], 1, "{report}");
+        let entry = &report["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["path"] == "Api/get items.toml")
+            .unwrap();
+        assert_eq!(entry["failed_asserts"], 1, "{report}");
+    });
+}
+
 /// `[options] retry` sends again after a failed assertion; `--retry` replaces
 /// it; `--repeat` runs the folder again with the shared scope; a single
 /// request writes only the output of the attempt that counts.

@@ -15,6 +15,7 @@ pub mod json_schema;
 pub mod lua_script;
 pub mod model;
 pub mod resolve;
+pub mod schema;
 pub mod script;
 pub mod template;
 pub mod vars;

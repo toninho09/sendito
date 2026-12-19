@@ -4,6 +4,11 @@
 
 ### Quality-of-life
 
+* A request with an `[origin]` table validates every response against its
+  OpenAPI operation: the body is checked against the schema of the status
+  code and media type the spec describes, and the result is a `schema`
+  assertion in the Results tab. The spec is read again on every send, and a
+  failed check fails `sendito run` (exit 1) and appears in the reports.
 * An OpenAPI/Swagger import writes an `[origin]` table (spec file, method,
   path, `operationId`) into each HTTP request. Importing the same file again
   updates the requests it still has — the generated URL, params, headers and
