@@ -4,6 +4,10 @@
 
 ### Quality-of-life
 
+* The first send to a destination that is not in the trust list (`[trust]` of the global config) opens a
+  "Confirm destination" dialog with the resolved host, port and TLS (or the MCP server command);
+  `Cancel` is preselected, `Send` saves the destination and sends. Watch repeats and run tabs share the
+  ask; in a run tab `Cancel` drops that request from the run. Turn it off with `ui.confirm_destination`.
 * `C` in the value window (`v`) opens the "Copy as" picker: copy the value as a jq path, a JSON
   Pointer (RFC 6901), a JSON string literal or Base64. `Esc` goes back to the window.
 * `F2` on a TLS path row of Settings (CA certificates, Client certificate,

@@ -5,6 +5,7 @@
 
 pub mod complete;
 pub mod condition;
+pub mod destination;
 pub mod fingerprint;
 pub mod funcs;
 pub mod graphql;

@@ -25,6 +25,8 @@ pub struct Config {
     pub mcp: McpConfig,
     /// Named OAuth identities for ordinary HTTP requests.
     pub oauth: BTreeMap<String, OAuthIdentity>,
+    /// Destinations the UI may send to without asking again.
+    pub trust: Trust,
     pub history: HistoryConfig,
     pub collection: CollectionConfig,
     /// `[keymap.<mode>] <action> = "key"` or `["key1", "key2"]`.
@@ -62,6 +64,9 @@ pub struct UiConfig {
     pub mouse: bool,
     /// Ask before quitting with unsaved changes.
     pub confirm_quit: bool,
+    /// Ask before the first send to a destination that is not in the trust
+    /// list (`[trust]` hosts).
+    pub confirm_destination: bool,
     /// Restore the open tabs and drafts of the last session at start.
     pub reopen_tabs: bool,
     /// Keep the folders of the top tree row pinned while the tree scrolls.
@@ -92,6 +97,7 @@ impl Default for UiConfig {
             sidebar: "left".into(),
             mouse: true,
             confirm_quit: true,
+            confirm_destination: true,
             reopen_tabs: true,
             sticky_folders: true,
             watch_interval_s: 5,
@@ -380,6 +386,17 @@ impl Default for HistoryConfig {
             max_body_kb: 1024,
         }
     }
+}
+
+/// The destinations the UI may send to without asking again. Written by the
+/// UI when the user confirms the first send; the owner removes an entry by
+/// editing the file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Trust {
+    /// Destinations as `scheme://host:port`; a stdio MCP server as
+    /// `stdio:` plus its command line.
+    pub hosts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

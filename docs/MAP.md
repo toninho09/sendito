@@ -43,6 +43,7 @@ model carries no serialization logic on purpose.
 | What | File |
 |---|---|
 | `Request`, `HttpRequest`, `GrpcRequest`, `WebSocketRequest`, `SseRequest`, `MqttRequest`, `McpRequest`, auth kinds, body kinds, rows | `crates/core/src/model.rs` |
+| Destination of a request (scheme, host, port, command; every kind) | `crates/core/src/destination.rs`; the trust list and the ask in `crates/ui/src/app/destination.rs` |
 | Fields every request kind has (scripts, description): one place in the model and one read in the parser | `crates/core/src/model.rs::RequestCommon`, `crates/store/src/request_file.rs::common` |
 | Parse and canonical write of `<name>.toml` | `crates/store/src/request_file.rs` |
 | Folder settings: parse and write `folder.toml`, the chain of a request | `crates/store/src/folder.rs`, `crates/store/src/collection.rs::chain` |
@@ -251,6 +252,7 @@ the module for the surface you are changing.
 | Keymap actions: focus, tabs, close, save | `crates/ui/src/app/actions.rs` |
 | Completion wiring | `crates/ui/src/app/completion.rs` |
 | Send, cancel, run context | `crates/ui/src/app/send.rs` |
+| Destination gate: the first send to an unknown destination asks, run tabs skip | `crates/ui/src/app/destination.rs`; asked from `crates/ui/src/app/ingest.rs::on_msg` and `crates/ui/src/app/run_tab.rs::start_run_checked` |
 | Runner results (HTTP, gRPC, WebSocket, MCP) and `AppMsg` | `crates/ui/src/app/ingest.rs` |
 | MCP sign-in, discovery, server editor | `crates/ui/src/app/mcp.rs` |
 | gRPC schema and method picker | `crates/ui/src/app/schema.rs` |

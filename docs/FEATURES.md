@@ -813,6 +813,18 @@ switches between them; an empty script shows "(empty)".
   dialog also notes the tabs with a request or a session still running: they
   stop when Sendito quits. `Enter` closes the tabs, `Esc` stays; a click on
   the backdrop does nothing.
+* **First send to a destination** (`ui.confirm_destination`, default on):
+  the first send to a destination that is not in the trust list (`[trust]`
+  of the global config) opens a "Confirm destination" dialog: the request on
+  one line, then the host, port and TLS of the place (or the command of an
+  MCP stdio server). `Cancel` is preselected and skips the send; `Send`
+  saves the destination to the trust list and sends. A watch repeat and a
+  run tab ask the same way; in a run tab, `Cancel` drops that request from
+  the run. A change of scheme, host, port or command is a new destination
+  that asks once. Sendito does not ask about a destination again; removing
+  it from the trust list is a hand edit of the global config. A write that
+  fails sends anyway and says so in the status line: the destination stays
+  trusted for the session.
 * **Changes from other programs**: every 2 seconds Sendito looks at the
   request files, the config files and the themes. A request file that
   changed reloads in a tab without edits (its response stays); a tab with
@@ -1322,6 +1334,7 @@ value.
 | Pin folders while scrolling | `ui.sticky_folders` | Keep the folders of the top tree row pinned (default on) |
 | Mouse support | `ui.mouse` | Clicks, wheel, dragging tree items and borders |
 | Confirm quit with unsaved changes | `ui.confirm_quit` | Ask before quitting with unsaved tabs |
+| Confirm first send to a destination | `ui.confirm_destination` | Ask before the first send to a destination that is not in the trust list; `Send` saves it (default on) |
 | Reopen tabs | `ui.reopen_tabs` | Restore the open tabs and drafts at start (default on) |
 | Record history | `history.enabled` | Keep sent requests in History |
 | History entries kept | `history.max_entries` | The oldest entries go first (1 or more) |

@@ -28,11 +28,26 @@ impl App {
                     self.set_status("watch cancelled", StatusKind::Info);
                 }
             }
-            ConfirmAction::StartRun { tab } => {
+            ConfirmAction::StartRun { tab, skip } => {
                 if sel == 0 {
-                    self.start_run_now(tab, true);
+                    self.start_run_now(tab, true, skip);
                 } else {
                     self.set_status("run cancelled: production environment", StatusKind::Info);
+                }
+            }
+            ConfirmAction::SendNewDestination { destination, run } => {
+                if sel == 0 {
+                    self.trust_destination(&destination);
+                    if let Some((tab, _, skip)) = run {
+                        self.start_run_checked(tab, skip);
+                    } else {
+                        self.send(true);
+                    }
+                } else if let Some((tab, rel, mut skip)) = run {
+                    skip.push(rel);
+                    self.start_run_checked(tab, skip);
+                } else {
+                    self.set_status("not sent: destination not trusted", StatusKind::Info);
                 }
             }
             ConfirmAction::SendProduction {

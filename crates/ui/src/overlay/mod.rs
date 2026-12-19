@@ -25,6 +25,13 @@ pub enum ConfirmAction {
     },
     /// Send although a secret did not load (its `{{name}}` goes out as typed).
     SendMissingSecrets,
+    /// First send to a destination that is not in the trust list:
+    /// 0 = trust it and continue, 1 = cancel. A run carries the tab, the
+    /// request it asks about and the requests already skipped.
+    SendNewDestination {
+        destination: String,
+        run: Option<(u64, String, Vec<String>)>,
+    },
     /// Production confirmation: 0 = send, 1 = cancel.
     SendProduction {
         confirmed: bool,
@@ -36,8 +43,10 @@ pub enum ConfirmAction {
         options: crate::tab::WatchOptions,
     },
     /// Production confirmation before a run tab: 0 = start, 1 = cancel.
+    /// `skip` lists the requests the destination check already dropped.
     StartRun {
         tab: u64,
+        skip: Vec<String>,
     },
     Delete(String),
     /// Delete several marked paths (one confirm).

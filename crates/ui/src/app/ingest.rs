@@ -1,6 +1,7 @@
 //! Results that arrive from the runner: WebSocket, HTTP, gRPC and MCP updates and app messages.
 
 use super::*;
+use crate::app::destination::destination_request;
 
 impl App {
     /// WebSocket session progress: same shape as the gRPC log.
@@ -179,6 +180,14 @@ impl App {
                         self.not_resolved(tab, &un, &errors, &scope, !failed.is_empty());
                         return;
                     }
+                }
+                // Where the request goes: the first send to a destination
+                // that is not in the trust list asks first. The values are
+                // in, so the ask names the resolved destination.
+                let (tab_id, raw) = then.request();
+                let resolved = destination_request(&raw, &scope);
+                if !self.gate_destination(tab_id, &resolved) {
+                    return;
                 }
                 self.start_with_scope(scope, errors, then);
             }

@@ -278,6 +278,9 @@ pub(super) fn draw_settings(
             Some(SettingId::ConfirmQuit) => {
                 "Ask before quitting while tabs have unsaved changes.".to_string()
             }
+            Some(SettingId::ConfirmDestination) => {
+                "Ask before the first send to a destination that is not in the trust list. Send adds it; see [trust] in the global config.".to_string()
+            }
             Some(SettingId::History) => {
                 "Keep sent requests in History (F7) to reopen or resend.".to_string()
             }

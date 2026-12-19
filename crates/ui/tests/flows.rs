@@ -865,6 +865,100 @@ fn flow_send_get_and_post_json() {
     h.key("p");
 }
 
+/// The first send to a destination that is not in the trust list asks.
+/// Cancel is preselected, Send saves the destination to `[trust]` of the
+/// global config, and the next send does not ask.
+#[test]
+fn flow_destination_confirm() {
+    let s = servers();
+    let mut h = harness(&s, 100, 30);
+    h.app.project.config.ui.confirm_destination = true;
+    open(&mut h, "health");
+    h.key("f5");
+    // The dialog opens when the values arrive and the destination is known.
+    let sc = h.wait_for("Confirm destination", 10);
+    assert!(sc.contains("First send to this destination."), "{sc}");
+    // Cancel has the focus: Enter skips the send.
+    h.key("enter");
+    h.draw();
+    let sc = h.screen();
+    assert!(sc.contains("not sent: destination not trusted"), "{sc}");
+    assert!(s.http.take().is_empty());
+    // Send: the dialog opens again; go left once, then Enter. The trust
+    // list keeps the destination.
+    h.key("f5");
+    h.wait_for("Confirm destination", 10);
+    h.key("left enter");
+    h.wait_idle(10);
+    let sc = h.screen();
+    assert!(sc.contains("200 OK"), "{sc}");
+    let cfg = std::fs::read_to_string(h.dir.path().join(".config/sendito/config.toml")).must();
+    assert!(cfg.contains("[trust]"), "{cfg}");
+    assert!(cfg.contains("http://127.0.0.1:"), "{cfg}");
+    // The next send does not ask.
+    h.key("f5");
+    h.wait_idle(10);
+    let sc = h.screen();
+    assert!(!sc.contains("Confirm destination"), "{sc}");
+    assert!(sc.contains("200 OK"), "{sc}");
+}
+
+/// A run tab asks per unknown destination. Send trusts it; Cancel drops
+/// that request from the run and the rest runs.
+#[test]
+fn flow_destination_run_skip() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    h.app.project.config.ui.confirm_destination = true;
+    common::write(
+        h.dir.path(),
+        "G/1-a.toml",
+        "kind = \"http\"\nurl = \"{{base_url}}/a\"\n",
+    );
+    common::write(
+        h.dir.path(),
+        "G/2-b.toml",
+        "kind = \"http\"\nurl = \"{{base_url}}/b\"\n",
+    );
+    h.app.rescan();
+    // Both requests share a destination: one ask, then the run sends both.
+    h.app.run_command("run G");
+    h.draw();
+    assert!(h.screen().contains("Confirm destination"));
+    h.key("left enter");
+    h.wait_idle(10);
+    assert_eq!(
+        s.http.take().iter().map(|c| c.target()).collect::<Vec<_>>(),
+        ["/a", "/b"]
+    );
+    // A run with two destinations: Cancel drops the request it asks about.
+    common::write(
+        h.dir.path(),
+        "H/1-z.toml",
+        "kind = \"http\"\nurl = \"http://127.0.0.1:9/z\"\n",
+    );
+    common::write(
+        h.dir.path(),
+        "H/2-a.toml",
+        "kind = \"http\"\nurl = \"{{base_url}}/a\"\n",
+    );
+    h.app.rescan();
+    h.app.run_command("run H");
+    h.draw();
+    let sc = h.screen();
+    assert!(sc.contains("Confirm destination"), "{sc}");
+    assert!(sc.contains("port 9"), "{sc}");
+    h.key("enter");
+    h.wait_idle(10);
+    // The trusted destination did not ask; only 2-a ran.
+    let sc = h.screen();
+    assert!(!sc.contains("Confirm destination"), "{sc}");
+    assert_eq!(
+        s.http.take().iter().map(|c| c.target()).collect::<Vec<_>>(),
+        ["/a"]
+    );
+}
+
 /// The Scripts tab edits the Lua pre script; the send runs it and the
 /// Messages tab shows its output.
 #[test]

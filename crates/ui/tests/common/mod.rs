@@ -150,6 +150,9 @@ impl Harness {
         let mut app = App::new(project, session, rt.handle().clone());
         app.home = Some(dir.path().to_path_buf());
         app.now = fixed_now();
+        // The demo collection sends to the live testkit servers: do not ask
+        // about their destinations; the destination tests turn the gate on.
+        app.project.config.ui.confirm_destination = false;
         // The jq bar filters at each key: the tests do not wait.
         app.jq_debounce = Duration::ZERO;
         let term = Terminal::new(TestBackend::new(w, h)).must();

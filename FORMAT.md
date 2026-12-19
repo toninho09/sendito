@@ -1233,6 +1233,8 @@ sidebar = "left"         # left | right
 sticky_folders = true    # pin the folders of the top tree row while scrolling
 mouse = true
 confirm_quit = true
+confirm_destination = true  # the first send to a destination that is not in
+                         # the trust list ([trust]) asks first
 reopen_tabs = true      # restore the open tabs of the last session at start
 watch_interval_s = 5     # :watch re-sends the active request this often
 bell_after_s = 10        # the bell rings when a request runs this long; 0 = off
@@ -1308,6 +1310,9 @@ token = "{{token}}"
 enabled = true
 max_entries = 10000
 max_body_kb = 1024       # HTTP response body kept per entry; 0 keeps no response
+
+[trust]                  # destinations the first send does not ask about:
+hosts = []               # scheme://host:port, or stdio:command args for MCP
 
 [keymap.all]             # see KEYMAP.md
 send = ["f9", "ctrl+w e"]

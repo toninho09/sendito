@@ -6,6 +6,7 @@
 use sendito_pipeline::suite;
 
 use super::ingest::http_response;
+use crate::app::destination::destination_request;
 use crate::tab::{RunRow, RunView};
 
 use super::*;
@@ -146,15 +147,64 @@ impl App {
     }
 
     /// Starts (or starts again) the run of the run tab `id` with the active
-    /// environment and empty runtime values. Production mutations need
-    /// confirmation first.
+    /// environment and empty runtime values. The first send to a destination
+    /// that is not in the trust list asks first, and production mutations
+    /// need confirmation before the run starts.
     pub(super) fn start_run(&mut self, id: u64) {
+        self.start_run_checked(id, Vec::new());
+    }
+
+    /// Starts the run `id` and skips the requests in `skip`: the requests
+    /// whose destination the user did not confirm. Each unknown destination
+    /// asks once; a cancel drops that request from the run and the next
+    /// request asks.
+    pub(super) fn start_run_checked(&mut self, id: u64, skip: Vec<String>) {
         let Some(t) = self.tab_by_id(id) else { return };
         if t.running.is_some() {
             return;
         }
         let Some(view) = t.run.as_ref() else { return };
         let rels = view.rels.clone();
+        if self.project.config.ui.confirm_destination {
+            // The values for the destination fields of every request.
+            let (scope, _, _) = sendito_pipeline::runner::build_scope_checked(
+                &self.project.envs,
+                self.active_env.as_deref(),
+                &self.runtime,
+            );
+            for rel in &rels {
+                if skip.contains(rel) {
+                    continue;
+                }
+                let Ok(req) = self.project.coll.load(rel) else {
+                    continue;
+                };
+                let mut names = Default::default();
+                let resolved = match sendito_pipeline::runner::folder_chain(
+                    &self.project.root,
+                    Some(rel.as_str()),
+                ) {
+                    Ok(chain) => destination_request(
+                        &sendito_pipeline::runner::with_folders(&req, &chain, &mut names),
+                        &scope,
+                    ),
+                    Err(_) => destination_request(&req, &scope),
+                };
+                let Some(dest) = self.destination_of(&resolved) else {
+                    continue;
+                };
+                // A destination with an unresolved variable is not a place.
+                if dest.id.contains("{{") || self.destination_trusted(&dest.id) {
+                    continue;
+                }
+                self.overlay = Some(Overlay::Confirm(self.destination_dialog(
+                    &resolved,
+                    &dest,
+                    Some((id, rel.clone(), skip)),
+                )));
+                return;
+            }
+        }
         let needs =
             self.active_env_production
                 && rels.iter().any(|rel| {
@@ -171,26 +221,36 @@ impl App {
                     rels.len()
                 ),
                 vec!["Start run".into(), "Cancel".into()],
-                ConfirmAction::StartRun { tab: id },
+                ConfirmAction::StartRun { tab: id, skip },
             )));
             return;
         }
-        self.start_run_now(id, false);
+        self.start_run_now(id, false, skip);
     }
 
-    pub(super) fn start_run_now(&mut self, id: u64, allow_production: bool) {
+    pub(super) fn start_run_now(&mut self, id: u64, allow_production: bool, skip: Vec<String>) {
         let project = self.project.clone();
         let env = self.active_env.clone();
         let tx = self.tx.clone();
         let rt = self.rt.clone();
         let Some(t) = self.tab_by_id(id) else { return };
-        let Some(view) = t.run.as_mut() else { return };
+        let Some(view) = t.run.as_ref() else { return };
         if t.running.is_some() {
             return;
         }
+        let rels: Vec<String> = view
+            .rels
+            .iter()
+            .filter(|rel| !skip.contains(rel))
+            .cloned()
+            .collect();
+        if rels.is_empty() {
+            self.set_status("the run has no request left", StatusKind::Info);
+            return;
+        }
+        let Some(view) = t.run.as_mut() else { return };
         view.restart();
         t.response = None;
-        let rels = view.rels.clone();
         let cancel = view.cancel.clone();
         let opts = suite::Options {
             env: env.clone(),

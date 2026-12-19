@@ -20,6 +20,7 @@ expression: screen
 │  Behavior                                                              │
 │    Mouse support                                              ‹ On ›   │
 │    Confirm quit with unsaved changes                          ‹ On ›   │
+│    Confirm first send to a destination                       ‹ Off ›   │
 │    Reopen tabs                                                ‹ On ›   │
 │    Record history                                             ‹ On ›   │
 │    History entries kept                                    ‹ 10000 ›   │

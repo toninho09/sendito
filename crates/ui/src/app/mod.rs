@@ -36,6 +36,7 @@ mod actions;
 mod ask;
 mod commands;
 mod completion;
+mod destination;
 mod diagnostics;
 mod dialogs;
 mod diff;

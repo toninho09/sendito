@@ -20,6 +20,7 @@ expression: screen
 │  Behavior                                                              │
 │    Mouse support                                              ‹ On ›   │
 │    Confirm quit with unsaved changes                          ‹ On ›   │
+│    Confirm first send to a destination                       ‹ Off ›   │
 │    Reopen tabs                                                ‹ On ›   │
 │    Record history                                             ‹ On ›   │
 │    History entries kept                                    ‹ 10000 ›   │
@@ -31,7 +32,6 @@ expression: screen
 │    HTTP request timeout                                     ‹ 30 s ›   │
 │    gRPC deadline                                            ‹ none ›   │
 │    WebSocket handshake timeout                              ‹ none ›   │
-│    SSE opening timeout                                      ‹ 30 s ›   │
 │ ────────────────────────────────────────────────────────────────────── │
 │  Colors: auto follows the terminal; ansi uses your terminal palette;   │
 │  contrast is high-contrast. Add your own in themes/ (sendito theme     │
