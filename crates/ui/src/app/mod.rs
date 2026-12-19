@@ -642,8 +642,9 @@ pub struct App {
     /// Where the last frame put the terminal cursor (None: hidden).
     pub last_cursor: Option<(u16, u16)>,
     pub rt: tokio::runtime::Handle,
-    /// The clock of the interface; tests set it to a fixed time.
-    pub now: time::OffsetDateTime,
+    /// The clock of the interface, read at each draw; tests set it to a
+    /// fixed time.
+    pub now: fn() -> time::OffsetDateTime,
     pub tx: mpsc::UnboundedSender<AppMsg>,
     pub rx: mpsc::UnboundedReceiver<AppMsg>,
     /// The tabs the user visited, newest last, and where in that list the
@@ -842,7 +843,7 @@ impl App {
             home: std::env::var_os("HOME").map(PathBuf::from),
             last_cursor: None,
             rt,
-            now: time::OffsetDateTime::now_utc(),
+            now: time::OffsetDateTime::now_utc,
             tx,
             rx,
             visited: Vec::new(),

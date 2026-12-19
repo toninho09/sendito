@@ -578,7 +578,7 @@ pub(super) fn draw_history(app: &mut App, buf: &mut Buffer, area: Rect, theme: &
         rows = layout(app.history_scroll);
     }
     let h = app.history.as_deref().unwrap_or(&[]);
-    let now = app.now;
+    let now = (app.now)();
     for (idx, ry, heading) in rows {
         let Some(e) = h.get(idx) else { break };
         let y = area.y + ry;

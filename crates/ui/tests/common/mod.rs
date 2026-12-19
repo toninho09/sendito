@@ -149,7 +149,7 @@ impl Harness {
             sendito_store::session::load(&sendito_store::session::session_path(dir.path()));
         let mut app = App::new(project, session, rt.handle().clone());
         app.home = Some(dir.path().to_path_buf());
-        app.now = fixed_now();
+        app.now = fixed_now;
         // The demo collection sends to the live testkit servers: do not ask
         // about their destinations; the destination tests turn the gate on.
         app.project.config.ui.confirm_destination = false;
@@ -176,7 +176,7 @@ impl Harness {
             sendito_store::session::load(&sendito_store::session::session_path(self.dir.path()));
         self.app = App::new(project, session, self.rt.handle().clone());
         self.app.home = Some(self.dir.path().to_path_buf());
-        self.app.now = fixed_now();
+        self.app.now = fixed_now;
         self.app.jq_debounce = Duration::ZERO;
         self.draw();
     }
