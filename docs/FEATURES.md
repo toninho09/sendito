@@ -182,7 +182,8 @@ The wire rules are exact and spelled out in
   text as you type: a search at each key, a jq filter 300 ms after the last
   key. On the right the bar shows `2 results`, `match 3/12`,
   `no match` or the jq error in red; with an error the body keeps the last
-  valid result. Enter keeps the text and goes back to the view (the bar stays
+  valid result, and the piece of the expression the check rejects stays
+  underlined in the bar until the text changes. Enter keeps the text and goes back to the view (the bar stays
   while a filter applies); Esc goes back to the text the last Enter kept; an
   empty text closes the bar. In the jq bar, Tab completes an object key after
   `.` from the keys the body really has (one match goes in at once, more open

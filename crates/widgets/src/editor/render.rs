@@ -136,7 +136,22 @@ impl TextEditor {
                 continue;
             }
             let line = &self.lines[row];
-            let styles = self.line_styles(line, theme, is_defined);
+            let mut styles = self.line_styles(line, theme, is_defined);
+            // The check error underlines its piece of the text (row 0 only:
+            // the jq bar). The span is byte offsets → char positions.
+            if row == 0
+                && let Some((bs, be)) = self.error_span
+            {
+                let (bs, be) = (bs.min(line.len()), be.min(line.len()).max(bs));
+                let s = line[..bs].chars().count();
+                let e = s + line[bs..be].chars().count();
+                let bad = theme
+                    .fg(theme.var_missing)
+                    .add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
+                for st in styles.iter_mut().take(e).skip(s) {
+                    *st = bad;
+                }
+            }
             let found = self.search_matches_in(row);
             let mut x = 0usize;
             for (ci, ch) in line.chars().enumerate() {

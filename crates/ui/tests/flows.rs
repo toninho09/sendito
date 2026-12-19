@@ -1341,6 +1341,29 @@ fn flow_response_jq_filter() {
         assert!(sc.contains("✗"), "{sc}");
         assert!(sc.contains("null"), "{sc}");
     }
+    // The rejected piece is kept and underlined in the bar (`.a[` marks
+    // the `[`).
+    assert_eq!(
+        h.app.tabs[h.app.active]
+            .response
+            .as_ref()
+            .must()
+            .query
+            .as_ref()
+            .must()
+            .input
+            .error_span,
+        Some((2, 3))
+    );
+    let fr = h.hit_rect(|hit| matches!(hit, sendito_ui::app::Hit::RespQuery));
+    let marked = (0..fr.width)
+        .filter(|i| {
+            h.term.backend().buffer()[(fr.x + i, fr.y)]
+                .modifier
+                .contains(ratatui::style::Modifier::UNDERLINED)
+        })
+        .count();
+    assert!(marked > 0, "the error span has no underline");
     // Esc goes back to the filter that applies.
     h.key("esc");
     {

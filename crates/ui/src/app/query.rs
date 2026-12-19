@@ -195,7 +195,10 @@ impl App {
         match mode {
             QueryMode::Find => resp.run_query(),
             QueryMode::Jq if live => resp.schedule_query(self.jq_debounce),
-            QueryMode::Jq => q.error = None,
+            QueryMode::Jq => {
+                q.error = None;
+                q.input.error_span = None;
+            }
         }
         self.complete_typed();
     }

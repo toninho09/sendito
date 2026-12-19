@@ -4,6 +4,8 @@
 
 ### Quality-of-life
 
+* A rejected jq filter underlines the rejected piece of the expression in the query bar (jaq reports the
+  position on the printed caret line), so the mistake is visible without reading the error text.
 * Durations read as people read them: a 90 second response shows `1m 30.0 s` instead of `90000 ms` on the
   request tab, the Timing tab and the footer. Below one second the text stays (`5.0 ms`, `900 ms`). The
   live counter on the Send button keeps its three decimals, and the CLI output is unchanged.

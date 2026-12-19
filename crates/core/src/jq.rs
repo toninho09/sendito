@@ -15,12 +15,94 @@ use jaq_all::{json, load};
 const REMOVED_BUILTINS: &[&str] = &["halt", "stderr_empty"];
 const REMOVED_DEFS: &[&str] = &["halt", "halt_error", "stderr"];
 
+/// A compile error of a jq expression: the message the status shows and,
+/// for a syntax or unknown-name error, the piece of the expression it
+/// points at (byte offsets in `expr`).
+pub struct JqError {
+    pub message: String,
+    pub span: Option<(usize, usize)>,
+}
+
+impl std::fmt::Display for JqError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
 /// Compiles a jq expression with the standard functions, minus the ones that
 /// exit the process or write to the terminal.
-pub fn compile(expr: &str) -> Result<data::Filter, String> {
+pub fn compile(expr: &str) -> Result<data::Filter, JqError> {
     let funs = data::base_funs().filter(|(name, _, _)| !REMOVED_BUILTINS.contains(name));
     let defs = jaq_all::defs().filter(|d| !REMOVED_DEFS.contains(&d.name));
-    jaq_all::compile_with(expr, defs, funs, &[]).map_err(|frs| first_line(&report(&frs)))
+    jaq_all::compile_with(expr, defs, funs, &[]).map_err(|frs| compile_error(expr, &report(&frs)))
+}
+
+/// Builds the error from the printed report: the message is the first line
+/// (as before) and the span comes from the caret line the printer draws
+/// under the code — jaq keeps its `Report` fields private, so the printed
+/// carets (`┬`) are the only way to read the position back.
+fn compile_error(expr: &str, printed: &str) -> JqError {
+    JqError {
+        message: first_line(printed),
+        span: span_from_report(printed).map(|(s, e)| clamp_span(expr, s, e)),
+    }
+}
+
+/// Reads the error position out of a printed jaq report. The code line and
+/// its caret line share the width of the gutter, so the mark columns minus
+/// the gutter are the character columns in the (single-line) expression. A
+/// range draws `─┬─`, a point a single `┬`.
+fn span_from_report(printed: &str) -> Option<(usize, usize)> {
+    for line in printed.lines() {
+        let chars: Vec<(usize, char)> = line.chars().enumerate().collect();
+        let caret = chars.iter().find(|(_, c)| *c == '┬').map(|(i, _)| *i);
+        let Some(caret) = caret else {
+            continue;
+        };
+        // The gutter of the code line ends two columns after the box
+        // character: `1 │ .a[` above `  ┆   ┬┬`.
+        let gutter = chars
+            .iter()
+            .find(|(_, c)| *c == '┆')
+            .map_or(0, |(i, _)| i + 2);
+        let marks: Vec<usize> = chars
+            .iter()
+            .filter(|(_, c)| *c == '┬' || *c == '─')
+            .map(|(i, _)| *i)
+            .collect();
+        let start = marks.first().copied().unwrap_or(caret);
+        let end = marks.last().copied().unwrap_or(caret) + 1;
+        let start = start.saturating_sub(gutter);
+        let end = end.saturating_sub(gutter).max(start + 1);
+        return Some((start, end));
+    }
+    None
+}
+
+/// Keeps a byte span inside `expr` and, when it falls past the end (an
+/// "unexpected end of input"), points at the last character instead.
+fn clamp_span(expr: &str, start: usize, end: usize) -> (usize, usize) {
+    let edge = |mut b: usize| {
+        b = b.min(expr.len());
+        while b > 0 && !expr.is_char_boundary(b) {
+            b -= 1;
+        }
+        b
+    };
+    let col = |col: usize| expr.char_indices().nth(col).map_or(expr.len(), |(b, _)| b);
+    let (s, e) = (edge(col(start)), edge(col(end)));
+    if s >= e {
+        let last = edge(expr.len().saturating_sub(1));
+        (last.min(e), e)
+    } else {
+        (s, e)
+    }
+}
+
+/// The span of the piece of `expr` that does not compile, if any. A
+/// expression that compiles, and a runtime error, give `None`.
+pub fn error_span(expr: &str) -> Option<(usize, usize)> {
+    compile(expr).err().and_then(|e| e.span)
 }
 
 /// Formats jaq's file reports as plain text (no colours).
@@ -52,7 +134,7 @@ const MAX_OUTPUT_BYTES: usize = 256 * 1024 * 1024;
 /// Errors are human-readable, single-line strings meant for the filter prompt
 /// and the status line.
 pub fn apply(expr: &str, input: &[u8]) -> Result<Vec<Vec<u8>>, String> {
-    let filter = compile(expr)?;
+    let filter = compile(expr).map_err(|e| e.to_string())?;
     let input: json::Val =
         json::read::parse_single(input).map_err(|e| first_line(&e.to_string()))?;
     let filename: json::Val = "<response>".to_string().into();
@@ -89,7 +171,7 @@ pub fn apply(expr: &str, input: &[u8]) -> Result<Vec<Vec<u8>>, String> {
 
 /// Checks that `expr` compiles, without running it.
 pub fn check(expr: &str) -> Result<(), String> {
-    compile(expr).map(|_| ())
+    compile(expr).map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Runs `expr` as a boolean watch condition.
@@ -124,8 +206,27 @@ pub fn eval_bool(expr: &str, input: &[u8]) -> Result<bool, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::apply;
+    use super::{apply, compile, error_span};
     use serde_json::json;
+
+    #[test]
+    fn compile_errors_carry_a_span() {
+        let err = |expr: &str| match compile(expr) {
+            Ok(_) => panic!("{expr:?} must not compile"),
+            Err(e) => e,
+        };
+        // `.a[` points at the closing bracket it misses, at the end.
+        let e = err(".a[");
+        assert!(e.message.contains("closing bracket"), "{}", e.message);
+        assert_eq!(e.span, Some((2, 3)));
+        // An unknown name points at the name.
+        assert_eq!(err("foo").span, Some((0, 3)));
+        // A missing term after `+` falls back to the last character.
+        assert_eq!(err("1 +").span, Some((2, 3)));
+        // A expression that compiles has no span.
+        assert!(compile(".a").is_ok());
+        assert_eq!(error_span(".a | map(.)"), None);
+    }
 
     #[test]
     fn an_endless_filter_stops() {

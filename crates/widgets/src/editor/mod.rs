@@ -124,6 +124,9 @@ pub struct TextEditor {
     /// The search and replace bar, open in a multi-line editor (`Ctrl+F`).
     pub search: Option<Box<SearchBar>>,
     snippet: Option<Box<snippet::SnippetFields>>,
+    /// The piece of text an outside check rejects, as byte offsets in row 0
+    /// (the jq bar underline). Any edit clears it.
+    pub error_span: Option<(usize, usize)>,
 }
 
 fn char_to_byte(s: &str, col: usize) -> usize {
@@ -176,6 +179,7 @@ impl TextEditor {
             last_gutter: 0,
             search: None,
             snippet: None,
+            error_span: None,
         };
         e.set_text(text);
         e
@@ -226,6 +230,7 @@ impl TextEditor {
     /// Replaces the content, keeping the cursor in range. Clears history.
     pub fn set_text(&mut self, text: &str) {
         self.snippet = None;
+        self.error_span = None;
         let t = if self.single_line {
             text.replace(['\r', '\n'], "")
         } else {
@@ -279,6 +284,7 @@ impl TextEditor {
     }
 
     fn snapshot(&mut self) {
+        self.error_span = None;
         self.undo.push(Snapshot {
             lines: self.lines.clone(),
             cursor: self.cursor,
@@ -305,6 +311,7 @@ impl TextEditor {
 
     pub fn undo(&mut self) -> bool {
         self.snippet = None;
+        self.error_span = None;
         if let Some(s) = self.undo.pop() {
             self.redo.push(Snapshot {
                 lines: std::mem::take(&mut self.lines),
@@ -323,6 +330,7 @@ impl TextEditor {
 
     pub fn redo(&mut self) -> bool {
         self.snippet = None;
+        self.error_span = None;
         if let Some(s) = self.redo.pop() {
             self.undo.push(Snapshot {
                 lines: std::mem::take(&mut self.lines),
@@ -882,6 +890,21 @@ impl TextEditor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edit_clears_the_error_span() {
+        let mut e = TextEditor::single(".a[");
+        e.error_span = Some((2, 3));
+        let mut cb = Clipboard::default();
+        e.handle_key(&kc('x'), false, &mut cb);
+        assert_eq!(e.error_span, None);
+        e.error_span = Some((0, 1));
+        assert!(e.undo());
+        assert_eq!(e.error_span, None);
+        e.error_span = Some((0, 1));
+        e.set_text("ok");
+        assert_eq!(e.error_span, None);
+    }
 
     #[test]
     fn undo_steps_of_a_large_text_stay_under_the_byte_cap() {

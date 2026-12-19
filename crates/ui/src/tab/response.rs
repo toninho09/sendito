@@ -597,6 +597,12 @@ impl Response {
                 self.jq = Some(e);
             }
             if let Some(q) = self.query.as_mut().filter(|q| q.mode == QueryMode::Jq) {
+                let text = q.input.text();
+                q.input.error_span = if err.is_some() {
+                    sendito_core::jq::error_span(&text)
+                } else {
+                    None
+                };
                 q.error = err;
             }
         }
@@ -635,6 +641,12 @@ impl Response {
             }
         };
         if let Some(q) = &mut self.query {
+            // The underline marks the piece the check rejects.
+            q.input.error_span = if error.is_some() {
+                sendito_core::jq::error_span(&text)
+            } else {
+                None
+            };
             q.error = error;
         }
     }
