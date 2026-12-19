@@ -33,18 +33,18 @@ expression: screen
 │   Tables                  │   $hmacSha256(key, text)        the HMAC-SHA256 of the text, in lowercase hex                                                    │
 │   Response                │   $hmacSha256Base64(key, text)  the HMAC-SHA256 of the text, in base64                                                           │
 │   Query (jq)              │   $timeAdd(time, duration)      an RFC 3339 time plus a duration such as 90s, 1h30m or -2d (units ms, s, m, h, d)                │
-│   Dialogs                 │   $isoFromUnix(seconds)         the Unix seconds as an RFC 3339 time                                                             │
-│   Fixed keys              │   $unixFromIso(time)            the RFC 3339 time as Unix seconds                                                                │
-│   Symbols                 │   $upper(text)                  the text in upper case                                                                           │
-│   Commands                │   $lower(text)                  the text in lower case                                                                           │
-│ Functions                 │   $trim(text)                   the text without the spaces at the ends                                                          │
-│▌  Template functions      │   $len(text)                    the length of the UTF-8 text in bytes                                                            │
-│   Dynamic values          │   $jsonEscape(text)             the text as it is written inside a JSON string, without the quotes                               │
-│   Send-time values        │   $jsonString(text)             the text as a JSON string, with the quotes                                                       │
-│   Scripts tab             │   $replace(text, from, to)      the text with every from replaced by to                                                          │
-│   Lua scripts             │   $substr(text, start, length)  length characters from character start (0 is the first)                                          │
-│   Lua catalog             │   $padLeft(text, length, char)  the text with char added on the left up to length characters                                     │
-│                           │   $default(name, fallback)      the first argument, or the fallback when the first does not resolve                              │
+│   Palette                 │   $isoFromUnix(seconds)         the Unix seconds as an RFC 3339 time                                                             │
+│   Dialogs                 │   $unixFromIso(time)            the RFC 3339 time as Unix seconds                                                                │
+│   Fixed keys              │   $upper(text)                  the text in upper case                                                                           │
+│   Symbols                 │   $lower(text)                  the text in lower case                                                                           │
+│   Commands                │   $trim(text)                   the text without the spaces at the ends                                                          │
+│ Functions                 │   $len(text)                    the length of the UTF-8 text in bytes                                                            │
+│▌  Template functions      │   $jsonEscape(text)             the text as it is written inside a JSON string, without the quotes                               │
+│   Dynamic values          │   $jsonString(text)             the text as a JSON string, with the quotes                                                       │
+│   Send-time values        │   $replace(text, from, to)      the text with every from replaced by to                                                          │
+│   Scripts tab             │   $substr(text, start, length)  length characters from character start (0 is the first)                                          │
+│   Lua scripts             │   $padLeft(text, length, char)  the text with char added on the left up to length characters                                     │
+│   Lua catalog             │   $default(name, fallback)      the first argument, or the fallback when the first does not resolve                              │
 │                           │   $randomInt(min, max)          a random integer from min to max, both included; random                                          │
 │                           │   $randomHex(length)            random lowercase hex digits; random                                                              │
 │                           │   $randomString(length)         random ASCII letters and digits; random                                                          │

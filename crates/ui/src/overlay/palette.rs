@@ -41,6 +41,12 @@ pub struct Palette {
     /// The pages of the help a `Help: <name>` row opens: the name and the
     /// text in lowercase, which the search also matches.
     pub help: Vec<(String, String)>,
+    /// The position in the app's command history the input shows; `None`
+    /// shows the draft. Ctrl+Up walks back, Ctrl+Down forward.
+    pub history_pos: Option<usize>,
+    /// The input text kept while the history shows an entry; Ctrl+Down at
+    /// the end brings it back.
+    pub draft: Option<String>,
 }
 
 pub const COMMANDS: &[(&str, &str)] = &[
@@ -371,6 +377,8 @@ mod tests {
             armed: true,
             inert: Vec::new(),
             help: Vec::new(),
+            history_pos: None,
+            draft: None,
         }
     }
 

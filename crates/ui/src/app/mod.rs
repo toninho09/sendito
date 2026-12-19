@@ -485,6 +485,8 @@ const NOTE_TTL: Duration = Duration::from_secs(10);
 
 /// The last row of the cookie jar picker.
 const CLEAR_COOKIES: &str = "Clear all cookies";
+/// The palette keeps at most this many commands in its history.
+const COMMAND_HISTORY_MAX: usize = 100;
 
 /// Outcome of a `:cookies` command, produced off the UI thread (the jar is
 /// guarded by a cross-process lock).
@@ -594,6 +596,9 @@ pub struct App {
     pub profiles: Vec<sendito_store::profile::ProfileEntry>,
     /// Full-text search state of the palette.
     pub search_hits: Vec<crate::search::SearchHit>,
+    /// The texts the palette ran (a `:command` or the text that picked a
+    /// row), oldest first. Memory only: it dies with the process.
+    pub command_history: Vec<String>,
     search_index: Option<std::sync::Arc<crate::search::SearchIndex>>,
     search_seq: u64,
     search_due: Option<Instant>,
@@ -806,6 +811,7 @@ impl App {
             history: None,
             profiles: Vec::new(),
             search_hits: Vec::new(),
+            command_history: Vec::new(),
             search_index: None,
             search_seq: 0,
             search_due: None,

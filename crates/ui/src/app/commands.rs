@@ -230,7 +230,25 @@ impl App {
             armed,
             inert: inert_rows,
             help,
+            history_pos: None,
+            draft: None,
         }));
+    }
+
+    /// Keeps a text the palette ran in the history: no empty text, no
+    /// repeat of the last entry, at most `COMMAND_HISTORY_MAX` entries.
+    pub fn remember_command(&mut self, text: &str) {
+        let t = text.trim();
+        if t.is_empty() {
+            return;
+        }
+        if self.command_history.last().map(|last| last == t) == Some(true) {
+            return;
+        }
+        self.command_history.push(t.to_string());
+        if self.command_history.len() > COMMAND_HISTORY_MAX {
+            self.command_history.remove(0);
+        }
     }
 
     pub(super) fn insert_snippet(&mut self, body: &str) {

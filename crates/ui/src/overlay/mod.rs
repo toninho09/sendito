@@ -651,6 +651,8 @@ mod tests {
             armed: true,
             inert: Vec::new(),
             help: Vec::new(),
+            history_pos: None,
+            draft: None,
         };
         let v: Vec<PaletteItem> = p.visible().iter().map(|i| p.items[*i].0.clone()).collect();
         assert_eq!(
@@ -675,6 +677,8 @@ mod tests {
             armed: true,
             inert: Vec::new(),
             help: Vec::new(),
+            history_pos: None,
+            draft: None,
         };
         let v = p.visible();
         assert!(v.len() >= 2);
@@ -694,6 +698,8 @@ mod tests {
             scroll: 0,
             armed: true,
             inert: vec![0],
+            history_pos: None,
+            draft: None,
             help: Vec::new(),
         };
         let labels = |p: &Palette| -> Vec<String> {
@@ -721,6 +727,8 @@ mod tests {
             scroll: 0,
             armed: true,
             inert: Vec::new(),
+            history_pos: None,
+            draft: None,
             help: vec![
                 ("X".to_owned(), "alpha beta".to_owned()),
                 ("Y".to_owned(), "beta gamma".to_owned()),
@@ -750,6 +758,8 @@ mod tests {
             armed: true,
             inert: Vec::new(),
             help: Vec::new(),
+            history_pos: None,
+            draft: None,
         };
         let v: Vec<&str> = p.visible().iter().map(|i| p.items[*i].1.as_str()).collect();
         assert!(v.contains(&":cookies"), "{v:?}");

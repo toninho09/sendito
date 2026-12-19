@@ -66,12 +66,17 @@ impl App {
         }
         if let Some(ov) = &self.overlay {
             match ov {
-                Overlay::Palette(_) => v.extend([
-                    ("↑↓".into(), "move".into()),
-                    ("Enter".into(), "run".into()),
-                    (":".into(), "commands".into()),
-                    ("Esc".into(), "close".into()),
-                ]),
+                Overlay::Palette(_) => {
+                    if !self.command_history.is_empty() {
+                        v.push(("Ctrl+↑".into(), "previous".into()));
+                    }
+                    v.extend([
+                        ("↑↓".into(), "move".into()),
+                        ("Enter".into(), "run".into()),
+                        (":".into(), "commands".into()),
+                        ("Esc".into(), "close".into()),
+                    ])
+                }
                 Overlay::Picker(p) if p.action.is_theme() => v.extend([
                     ("type".into(), "filter".into()),
                     ("↑↓".into(), "preview".into()),

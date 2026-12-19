@@ -166,6 +166,13 @@ sidebar elsewhere (`Ctrl+W b` toggles it everywhere).
 | `jq_history_next` | `Down` | `Down` | Show the next jq expression used in the tab |
 | `jq_bypass` | `Ctrl+R` | `Ctrl+R` | Show the body without the jq filter while you type (again: filter on) |
 
+## Command palette
+
+| Action | Conventional | Vim mode | Description |
+|---|---|---|---|
+| `palette_history_prev` | `Ctrl+Up` | `Ctrl+Up` | Show the previous command used in the palette |
+| `palette_history_next` | `Ctrl+Down` | `Ctrl+Down` | Show the next command used in the palette |
+
 ## Dialogs (environments, MCP servers, identities, import, input)
 
 | Action | Conventional | Vim mode | Description |

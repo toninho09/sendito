@@ -4,6 +4,9 @@
 
 ### Quality-of-life
 
+* The command palette remembers the commands it ran in a session: `Ctrl+Up` brings the previous entry
+  back, `Ctrl+Down` walks forward and restores the draft. The history keeps the last 100 entries in
+  memory only.
 * A rejected jq filter underlines the rejected piece of the expression in the query bar (jaq reports the
   position on the printed caret line), so the mistake is visible without reading the error text.
 * Durations read as people read them: a 90 second response shows `1m 30.0 s` instead of `90000 ms` on the

@@ -16,6 +16,7 @@ pub enum Ctx {
     Table,
     Response,
     Query,
+    Palette,
     Dialog,
 }
 
@@ -28,6 +29,7 @@ impl Ctx {
             Ctx::Table => "Params / headers / form tables",
             Ctx::Response => "Response viewer",
             Ctx::Query => "Response query bar (jq)",
+            Ctx::Palette => "Command palette",
             Ctx::Dialog => "Dialogs (environments, MCP servers, identities, import, input)",
         }
     }
@@ -41,6 +43,7 @@ impl Ctx {
             Ctx::Table => "Tables",
             Ctx::Response => "Response",
             Ctx::Query => "Query (jq)",
+            Ctx::Palette => "Palette",
             Ctx::Dialog => "Dialogs",
         }
     }
@@ -183,6 +186,8 @@ actions! {
     JqHistoryPrev => "jq_history_prev", "Show the previous jq expression used in the tab";
     JqHistoryNext => "jq_history_next", "Show the next jq expression used in the tab";
     JqBypass => "jq_bypass", "Show the body without the jq filter while you type (again: filter on)";
+    PaletteHistoryPrev => "palette_history_prev", "Show the previous command used in the palette";
+    PaletteHistoryNext => "palette_history_next", "Show the next command used in the palette";
     DialogConfirm => "dialog_confirm", "Save the dialog (environments, MCP servers, identities), import, or confirm an input dialog from any field";
     DialogNew => "dialog_new", "New environment, MCP server or identity in its editor";
     DialogDelete => "dialog_delete", "Delete the table row or the list entry of an editor";
@@ -406,7 +411,7 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (SubTab4, Global, Both, &["alt+4"]),
         (SubTab5, Global, Both, &["alt+5"]),
         (SubTab6, Global, Both, &["alt+6"]),
-        (Palette, Global, Both, &["ctrl+p"]),
+        (Action::Palette, Global, Both, &["ctrl+p"]),
         (Help, Global, Both, &["f1", "ctrl+w ?"]),
         (PaneMenu, Global, Both, &["ctrl+w space"]),
         (Settings, Global, Both, &["ctrl+w ,"]),
@@ -502,6 +507,8 @@ const DEFAULTS: &[(Action, Ctx, ModeSet, &[&str])] = {
         (JqHistoryPrev, Query, Both, &["up"]),
         (JqHistoryNext, Query, Both, &["down"]),
         (JqBypass, Query, Both, &["ctrl+r"]),
+        (PaletteHistoryPrev, Ctx::Palette, Both, &["ctrl+up"]),
+        (PaletteHistoryNext, Ctx::Palette, Both, &["ctrl+down"]),
         (NextCell, Table, Both, &["enter"]),
         (ToggleRow, Table, Both, &["ctrl+t"]),
         (DeleteRow, Table, Both, &["ctrl+d"]),

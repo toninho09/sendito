@@ -161,6 +161,7 @@ impl KeymapEditor {
             Ctx::Table,
             Ctx::Response,
             Ctx::Query,
+            Ctx::Palette,
             Ctx::Dialog,
         ] {
             let actions: Vec<Action> = Action::ALL

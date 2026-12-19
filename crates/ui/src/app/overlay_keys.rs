@@ -438,6 +438,64 @@ impl App {
     }
 
     pub(super) fn palette_key(&mut self, p: &mut Palette, key: KeyEvent) -> bool {
+        // The history keys come from the keymap (the `Palette` context).
+        let chord = Chord::from_event(&key);
+        match self.keymap.lookup(&[Ctx::Palette], self.vim, &[chord]) {
+            Lookup::Action(Action::PaletteHistoryPrev) => return self.palette_history(p, -1),
+            Lookup::Action(Action::PaletteHistoryNext) => return self.palette_history(p, 1),
+            _ => {}
+        }
+        // Enter that closes the palette keeps the text in the history; Esc
+        // does not.
+        if key.code == KeyCode::Enter {
+            let kept = self.palette_key_inner(p, key);
+            if !kept {
+                let t = p.input.text();
+                self.remember_command(&t);
+            }
+            return kept;
+        }
+        self.palette_key_inner(p, key)
+    }
+
+    /// Shows the previous (`step` -1) or next entry of the command history
+    /// in the input. The row selection stays; the list filters by the
+    /// called text, as if it had been typed. At the end, Ctrl+Down brings
+    /// the draft back.
+    fn palette_history(&mut self, p: &mut Palette, step: isize) -> bool {
+        let Some(last) = self.command_history.len().checked_sub(1) else {
+            return true;
+        };
+        let target = match p.history_pos {
+            None if step < 0 => {
+                p.draft = Some(p.input.text());
+                p.history_pos = Some(last);
+                Some(self.command_history[last].clone())
+            }
+            None => return true,
+            Some(i) if step < 0 => {
+                p.history_pos = Some(i.saturating_sub(1));
+                Some(self.command_history[p.history_pos.unwrap_or(0)].clone())
+            }
+            Some(i) if i >= last => {
+                p.history_pos = None;
+                p.draft.take()
+            }
+            Some(i) => {
+                p.history_pos = Some(i + 1);
+                Some(self.command_history[i + 1].clone())
+            }
+        };
+        if let Some(t) = target {
+            let mut input = TextEditor::single(&t);
+            input.move_to_end();
+            p.input = input;
+            self.schedule_search(&p.input.text());
+        }
+        true
+    }
+
+    fn palette_key_inner(&mut self, p: &mut Palette, key: KeyEvent) -> bool {
         {
             let vis = p.visible();
             match key.code {

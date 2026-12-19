@@ -195,7 +195,10 @@ impl App {
             | Action::DialogNextEnv
             | Action::DialogBrowse
             | Action::DialogTest
-            | Action::DialogSignIn => {}
+            | Action::DialogSignIn
+            // The palette history keys are the palette's own keys.
+            | Action::PaletteHistoryPrev
+            | Action::PaletteHistoryNext => {}
         }
     }
 

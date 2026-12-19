@@ -33,18 +33,18 @@ expression: screen
 │   Tables                  │   Request pane   The parts of the request, in tabs (Params, Headers, Body, Auth, Scripts, Options, Docs).                        ┃
 │   Response                │   Response pane  The response, in tabs (Body, Headers, Timing, Results).                                                         ┃
 │   Query (jq)              │   Footer         The state on the left. On the right, the keys for the part that has the focus.                                  ┃
-│   Dialogs                 │                                                                                                                                  ┃
-│   Fixed keys              │ ── The start screen ──                                                                                                           ┃
-│   Symbols                 │ When no tab is open, the start screen shows the collection, the keys to                                                          ┃
-│   Commands                │ begin, the favorites and the most recent requests. Click a request in it,                                                        ┃
-│ Functions                 │ or press Ctrl+N, to begin.                                                                                                       ┃
-│   Template functions      │                                                                                                                                  ┃
-│   Dynamic values          │ ── Move around ──                                                                                                                ┃
-│   Send-time values        │   •  Press Tab to move the focus to the next field or pane. Press Shift+Tab to move it back.                                     ┃
-│   Scripts tab             │   •  Press Ctrl+W, then a direction: Ctrl+W h, Ctrl+W j, Ctrl+W k or Ctrl+W l go to the pane in that direction.                  ┃
-│   Lua scripts             │   •  Press Ctrl+W and stop: a menu shows all the keys that can come next.                                                        ┃
-│   Lua catalog             │   •  Press Ctrl+W ] to open the next tab of the focused pane (for example, Params to Headers).                                   ┃
-│                           │   •  Press Ctrl+W z to make the focused pane full size. Press it again to restore it.                                            ┃
+│   Palette                 │                                                                                                                                  ┃
+│   Dialogs                 │ ── The start screen ──                                                                                                           ┃
+│   Fixed keys              │ When no tab is open, the start screen shows the collection, the keys to                                                          ┃
+│   Symbols                 │ begin, the favorites and the most recent requests. Click a request in it,                                                        ┃
+│   Commands                │ or press Ctrl+N, to begin.                                                                                                       ┃
+│ Functions                 │                                                                                                                                  ┃
+│   Template functions      │ ── Move around ──                                                                                                                ┃
+│   Dynamic values          │   •  Press Tab to move the focus to the next field or pane. Press Shift+Tab to move it back.                                     ┃
+│   Send-time values        │   •  Press Ctrl+W, then a direction: Ctrl+W h, Ctrl+W j, Ctrl+W k or Ctrl+W l go to the pane in that direction.                  ┃
+│   Scripts tab             │   •  Press Ctrl+W and stop: a menu shows all the keys that can come next.                                                        ┃
+│   Lua scripts             │   •  Press Ctrl+W ] to open the next tab of the focused pane (for example, Params to Headers).                                   ┃
+│   Lua catalog             │   •  Press Ctrl+W z to make the focused pane full size. Press it again to restore it.                                            ┃
 │                           │   •  Click a pane, a tab, a row or a button to use it. The wheel scrolls the pane under the pointer.                             ┃
 │                           │                                                                                                                                  ┃
 │                           │ ── The keys to know first ──                                                                                                     ┃

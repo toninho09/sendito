@@ -10,7 +10,7 @@ expression: screen
 │   Cancel the running request or stream                         Ctrl+W x                                    ┃
 │   Finish sending on a client/bidi stream (half-close)          Ctrl+W d                                    ┃
 │   Re-send the active request on an interval (watch)            Ctrl+W m                                    ┃
-│   Compare the response with a previous response, example or …  Ctrl+W D                                    ┃
+│   Compare the response with a previous response, example or …  Ctrl+W D                                    │
 │   Save the request to its file (asks for a name if new)        Ctrl+S, Ctrl+W s                            │
 │   Quit Sendito                                                 Ctrl+W q, Ctrl+Q                            │
 │   Open a new unsaved HTTP request tab                          Ctrl+N, Ctrl+W t                            │

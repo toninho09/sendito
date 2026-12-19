@@ -4897,6 +4897,55 @@ fn flow_palette_finds_settings_and_commands() {
     assert!(h.screen().contains("collection read from disk again"));
 }
 
+/// The palette keeps the texts it ran in memory: Ctrl+Up walks back,
+/// Ctrl+Down forward and brings the draft back at the end. The history dies
+/// with the process.
+#[test]
+fn flow_palette_remembers_commands() {
+    use sendito_ui::overlay::Overlay;
+    let mut h = harness(&servers(), 120, 40);
+    h.key("ctrl+p");
+    h.type_text(":rescan");
+    h.key("enter");
+    assert!(h.screen().contains("collection read from disk again"));
+    // The hint names the key only once the history is not empty.
+    h.key("ctrl+p");
+    assert!(h.screen().contains("previous"), "{}", h.screen());
+    h.key("ctrl+up");
+    match &h.app.overlay {
+        Some(Overlay::Palette(p)) => assert_eq!(p.input.text(), ":rescan"),
+        _ => panic!("the palette closed"),
+    }
+    // Enter runs the command again.
+    h.key("enter");
+    assert!(h.screen().contains("collection read from disk again"));
+    // Ctrl+Up saves the draft, Ctrl+Down at the end brings it back.
+    h.key("ctrl+p");
+    h.key("ctrl+up");
+    h.key("ctrl+down");
+    match &h.app.overlay {
+        Some(Overlay::Palette(p)) => {
+            assert_eq!(p.input.text(), "");
+            assert_eq!(p.history_pos, None);
+        }
+        _ => panic!("the palette closed"),
+    }
+    h.key("esc");
+    // The last 100 entries stay, without a repeat of the last one.
+    for i in 0..120 {
+        h.app.remember_command(&format!(":cmd {i}"));
+    }
+    assert_eq!(h.app.command_history.len(), 100);
+    assert_eq!(h.app.command_history[0], ":cmd 20");
+    h.app.remember_command(":cmd 119");
+    assert_eq!(h.app.command_history.len(), 100);
+    h.app.remember_command(":other");
+    assert_eq!(
+        h.app.command_history.last().map(String::as_str),
+        Some(":other")
+    );
+}
+
 /// The palette lists a "Help: <page>" row per page of the help; Enter opens
 /// the page, and a word of its text finds the row.
 #[test]

@@ -230,6 +230,7 @@ fn ctx_of(name: &str) -> Option<Ctx> {
         "table" => Ctx::Table,
         "response" => Ctx::Response,
         "query" => Ctx::Query,
+        "palette" => Ctx::Palette,
         "dialog" => Ctx::Dialog,
         _ => return None,
     })
@@ -253,6 +254,7 @@ fn ctx_intro(ctx: Ctx) -> &'static str {
         Ctx::Table => "These keys work in the tables: Params, Headers, Form and the dialog tables.",
         Ctx::Response => "These keys work when the response body has the focus.",
         Ctx::Query => "These keys work in the search or jq bar above the response body.",
+        Ctx::Palette => "These keys work while the command palette is open.",
         Ctx::Dialog => "These keys work in the dialogs that edit or ask for values.",
     }
 }

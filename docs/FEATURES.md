@@ -1215,7 +1215,11 @@ input and waits for it. Rows that hold the typed text as written come first.
 The help comes first; while a request runs, cancel comes next; then the
 commands of the focused pane and the rest by `Ctrl+W` group. The actions that
 do nothing now (send without a request, save for a clean request) come last,
-dim, and `Enter` on one of them closes the palette and says why.
+dim, and `Enter` on one of them closes the palette and says why. Every text
+`Enter` ran (a full `:command` or the text that picked a row) stays in an
+in-memory history of 100 entries; `Ctrl+Up` shows the previous entry, `Ctrl+Down`
+the next one and, at the end, the text you had typed (the draft). Esc does
+not record, and the history dies with the process.
 
 | Command | Does |
 |---|---|
