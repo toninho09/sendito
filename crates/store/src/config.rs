@@ -62,6 +62,8 @@ pub struct UiConfig {
     pub mouse: bool,
     /// Ask before quitting with unsaved changes.
     pub confirm_quit: bool,
+    /// Restore the open tabs and drafts of the last session at start.
+    pub reopen_tabs: bool,
     /// Keep the folders of the top tree row pinned while the tree scrolls.
     pub sticky_folders: bool,
     /// Default watch interval, in seconds (`:watch` re-sends the active
@@ -90,6 +92,7 @@ impl Default for UiConfig {
             sidebar: "left".into(),
             mouse: true,
             confirm_quit: true,
+            reopen_tabs: true,
             sticky_folders: true,
             watch_interval_s: 5,
             bell_after_s: 10,
@@ -678,6 +681,18 @@ mod tests {
         };
         assert_eq!(b.auth, None);
         assert!(set_mcp_server_auth(&p, "missing", &auth).is_err());
+    }
+
+    #[test]
+    fn reopen_tabs_defaults_to_true() {
+        let (c, _) = load(None, None);
+        assert!(c.ui.reopen_tabs);
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("config.toml");
+        std::fs::write(&p, "[ui]\nconfirm_quit = false\n").unwrap();
+        let (c, w) = load(None, Some(&p));
+        assert!(w.is_empty(), "{w:?}");
+        assert!(c.ui.reopen_tabs);
     }
 
     #[test]

@@ -715,6 +715,12 @@ struct McpLoginThen {
 
 impl App {
     pub fn new(project: Project, session: Session, rt: tokio::runtime::Handle) -> Self {
+        let mut session = session;
+        if !project.config.ui.reopen_tabs {
+            // The layout stays; the tabs and the active tab do not.
+            session.tabs.clear();
+            session.active_tab = 0;
+        }
         let mut warnings = project.warnings.clone();
         let (keymap, kw) = Keymap::defaults().with_overrides(&project.config.keymap);
         warnings.extend(kw);

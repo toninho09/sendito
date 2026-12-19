@@ -803,7 +803,8 @@ switches between them; an empty script shows "(empty)".
   `[collection] ignore` directories are skipped; natural sort, folders first.
 * **Session restore** (`.sendito/session.toml`, gitignored): open tabs, drafts,
   active tab and environment, layout, expanded folders, non-secret runtime
-  variables and the config scope of the settings.
+  variables and the config scope of the settings. With `ui.reopen_tabs` off
+  the start restores the layout but no tabs.
 * **Quit with unsaved tabs** (`ui.confirm_quit`): a "Close tabs?" dialog
   lists each tab with unsaved changes, one row per tab, with `save` or
   `discard` for each (`s`, `d`, `←` `→`, or a click on the word; `↑` `↓` move).
@@ -1306,6 +1307,7 @@ their own.
 | Pin folders while scrolling | `ui.sticky_folders` | Keep the folders of the top tree row pinned (default on) |
 | Mouse support | `ui.mouse` | Clicks, wheel, dragging tree items and borders |
 | Confirm quit with unsaved changes | `ui.confirm_quit` | Ask before quitting with unsaved tabs |
+| Reopen tabs | `ui.reopen_tabs` | Restore the open tabs and drafts at start (default on) |
 | Record history | `history.enabled` | Keep sent requests in History |
 | History entries kept | `history.max_entries` | The oldest entries go first (1 or more) |
 | History response body | `history.max_body_kb` | KB of each HTTP response body kept with its entry; `0` keeps no response (default 1024) |

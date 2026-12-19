@@ -1233,6 +1233,7 @@ sidebar = "left"         # left | right
 sticky_folders = true    # pin the folders of the top tree row while scrolling
 mouse = true
 confirm_quit = true
+reopen_tabs = true      # restore the open tabs of the last session at start
 watch_interval_s = 5     # :watch re-sends the active request this often
 bell_after_s = 10        # the bell rings when a request runs this long; 0 = off
 stream_messages_kept = 10000  # messages a gRPC/WebSocket stream keeps; oldest go first

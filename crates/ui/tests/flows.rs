@@ -4284,6 +4284,34 @@ fn flow_settings_scope_survives_a_restart() {
     assert!(h.screen().contains("project"), "{}", h.screen());
 }
 
+/// `ui.reopen_tabs` off: a restart keeps the layout but opens no tabs.
+#[test]
+fn flow_reopen_tabs_off_keeps_the_layout() {
+    let s = servers();
+    let mut h = harness(&s, 120, 40);
+    open(&mut h, "list users");
+    open(&mut h, "health");
+    h.app.layout.sidebar_width = 42;
+    h.app.layout.request_pct = 60;
+    h.app.save_session();
+    common::write(
+        h.dir.path(),
+        ".sendito/config.toml",
+        "[collection]\nname = \"demo\"\n\n[ui]\nreopen_tabs = false\n",
+    );
+    h.reopen();
+    assert!(h.app.tabs.is_empty(), "no tab opens");
+    assert_eq!(h.app.layout.sidebar_width, 42);
+    assert_eq!(h.app.layout.request_pct, 60);
+    // The setting is listed in Settings and can be toggled there.
+    h.app.run_command("settings");
+    select_setting(&mut h, "Reopen tabs");
+    h.draw();
+    assert!(h.screen().contains("‹ Off ›"), "{}", h.screen());
+    h.key("enter");
+    assert!(h.app.project.config.ui.reopen_tabs);
+}
+
 /// Opens the settings, sets the scope to the project file and closes them.
 fn save_to_project(h: &mut Harness) {
     h.app.config_scope = sendito_ui::overlay::ConfigScope::Project;

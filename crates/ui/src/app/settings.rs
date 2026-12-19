@@ -97,6 +97,7 @@ impl App {
             SettingId::Sidebar => c.ui.sidebar.clone(),
             SettingId::Mouse => on(c.ui.mouse),
             SettingId::ConfirmQuit => on(c.ui.confirm_quit),
+            SettingId::ReopenTabs => on(c.ui.reopen_tabs),
             SettingId::StickyFolders => on(c.ui.sticky_folders),
             SettingId::History => on(c.history.enabled),
             SettingId::CookieJar => on(c.http.cookie_jar),
@@ -551,6 +552,10 @@ impl App {
             SettingId::ConfirmQuit => {
                 c.ui.confirm_quit = !c.ui.confirm_quit;
                 toml::Value::Boolean(c.ui.confirm_quit)
+            }
+            SettingId::ReopenTabs => {
+                c.ui.reopen_tabs = !c.ui.reopen_tabs;
+                toml::Value::Boolean(c.ui.reopen_tabs)
             }
             SettingId::StickyFolders => {
                 c.ui.sticky_folders = !c.ui.sticky_folders;

@@ -57,6 +57,9 @@
   the page text finds the row; `Enter` opens the page.
 * A confirm question starts with the focus on its neutral button (Cancel, Keep
   editing), not on the action it asks about.
+* The `ui.reopen_tabs` setting (default on) restores the open tabs and
+  drafts of the last session at start; off, the layout stays and the tabs do
+  not reopen.
 * History rows show the age of the request (`just now`, `3 min`, `2 h`),
   and `HH:MM:SS` from 24 h on.
 * The Cancel button shows the elapsed time with milliseconds (`12.345 s`,
