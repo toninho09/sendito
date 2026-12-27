@@ -92,9 +92,9 @@ Download a release archive for Linux x86_64 or macOS arm64 from the
 binary on your `PATH`:
 
 ```sh
-tar xzf sendito-v0.4.2-x86_64-unknown-linux-gnu.tar.gz
-sha256sum -c sendito-v0.4.2-x86_64-unknown-linux-gnu.tar.gz.sha256
-sudo install sendito-v0.4.2-x86_64-unknown-linux-gnu/sendito /usr/local/bin/
+tar xzf sendito-v0.4.3-x86_64-unknown-linux-gnu.tar.gz
+sha256sum -c sendito-v0.4.3-x86_64-unknown-linux-gnu.tar.gz.sha256
+sudo install sendito-v0.4.3-x86_64-unknown-linux-gnu/sendito /usr/local/bin/
 ```
 
 On macOS, use `shasum -a 256 -c` instead of `sha256sum -c`.

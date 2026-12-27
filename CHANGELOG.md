@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.4.3 — 2026-12-27
+
+### Security
+
+* The OS keychain on Linux uses `zbus` 6, which corrects RUSTSEC-2026-0724: a
+  message with an unknown header field could cut Sendito off from the keychain.
+  Secrets that older versions saved stay readable.
+
+### Fixes
+
+* When the OS keychain does not open, the error gives the cause.
+
+### Dependencies
+
+* All the libraries are at their latest compatible versions. The `keyring`
+  crate is replaced by `keyring-core` and the store of each system.
 
 ### Documentation
 
