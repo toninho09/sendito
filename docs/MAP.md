@@ -33,7 +33,7 @@ the file, so you can jump straight to it.
 | `sendito-pipeline` | `crates/pipeline/` | The send pipeline the TUI and `sendito run` share (`runner/`: one module per protocol plus project, scope, OAuth and history), the response document model, and the protocol types the TUI reads (`http`, `grpc`, `ws`, `mcp` re-exports) | `crates/pipeline/src/runner/http.rs::exec_http` |
 | `sendito-ui` | `crates/ui/` | ratatui app, drawing, overlays, key map, theme registry. Depends on protocols only through `sendito-pipeline` | `crates/ui/src/lib.rs::run` |
 | `sendito-widgets` | `crates/widgets/` | Widgets with no app state: text editor, editable table, list movement, Markdown preview, icons, color themes | `crates/widgets/src/lib.rs` |
-| `sendito-testkit` | `crates/testkit/` | Echo servers, fake OAuth server, proxy, test PKI | `crates/testkit/src/lib.rs` |
+| `sendito-testkit` | `crates/testkit/` | Echo servers, demo shop server, fake OAuth server, proxy, test PKI | `crates/testkit/src/lib.rs` |
 
 ## Request model and file format
 
@@ -376,6 +376,7 @@ binary in a child process), `tests/serve.rs`, `tests/corpus.rs`.
 | UI flows (scripted keys and mouse) | `crates/ui/tests/flows.rs`, harness in `crates/ui/tests/common/mod.rs` | `make test` |
 | UI snapshots (one pane or dialog; the layout at 120×40 and 200×60) | `crates/ui/tests/snapshots.rs` | `make test`, accept with `make snap` |
 | Screenshots and GIFs | `crates/ui/tests/media.rs`, `docs/media/render.py`, `docs/media/README.md` | `make media && make render` |
+| Landing page (`site/index.html`, `site/app.js`, `site/style.css`) and its recorded screens | `crates/ui/tests/site.rs`, `crates/testkit/src/shop.rs`, `scripts/build-site.sh` | `make site-frames`, `make site` |
 | Visual peeking while developing | `crates/ui/tests/peek.rs` | `cargo test -p sendito-ui --test peek -- --ignored --nocapture` |
 | Echo servers for manual work | `crates/testkit/src/bin/echo-servers.rs` | `make servers` |
 | Coverage and performance | `crates/*/src/` (non-UI), `bench/run.sh` | `make cov`, `make bench` |

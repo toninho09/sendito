@@ -6,7 +6,7 @@ mod common;
 
 use std::path::PathBuf;
 
-use common::{Harness, Must};
+use common::{Harness, Must, open};
 use sendito_testkit::{grpc_echo, http_echo};
 
 fn out_dir() -> PathBuf {
@@ -94,14 +94,6 @@ fn harness(s: &Servers, w: u16, h: u16, theme: &str) -> Harness {
     h.app.set_env(Some("local".into()));
     h.app.status = None;
     h
-}
-
-fn open(h: &mut Harness, name: &str) {
-    h.key("ctrl+w h");
-    h.app.tree.set_filter(name);
-    h.key("enter");
-    h.app.tree.set_filter("");
-    h.draw();
 }
 
 fn type_slow(h: &mut Harness, r: &mut Recorder, text: &str, caption: &str) {

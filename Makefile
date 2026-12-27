@@ -13,7 +13,7 @@ T :=
 OUT ?= target/critic-bundles  # destination of make bundles
 
 .DEFAULT_GOAL := help
-.PHONY: help build check run servers fmt fmt-check lint deny ci test docs site site-serve corpus corpus-update keymap snap media render bundles cov bench
+.PHONY: help build check run servers fmt fmt-check lint deny ci test docs site site-serve site-frames corpus corpus-update keymap snap media render bundles cov bench
 
 help: ## List the available targets
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z0-9_-]+:.*?## / {printf "  \033[1m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -56,12 +56,14 @@ test: ## Full suite, one summary line (P=<package> for one crate, T=<file> for o
 docs: ## Check that the paths, symbols and make targets the documentation cites exist
 	@bash scripts/quiet.sh docs cargo test -j $(J) -q --test docs
 
-site: ## Build the documentation site into book/book (needs mdbook)
+site: ## Build the landing page and the documentation into book/book (needs mdbook)
 	@scripts/build-site.sh
 
-site-serve: ## Build the documentation site and serve it on localhost
+# mdbook serve would build the book again, without the landing page.
+site-serve: ## Build the site and serve it on http://localhost:3000/
 	@scripts/build-site.sh
-	@mdbook serve book --open
+	@echo "The site is at http://localhost:3000/. Stop it with Ctrl+C."
+	@python3 -m http.server 3000 --bind 127.0.0.1 --directory book/book
 
 # --- goldens and generated files ---
 
@@ -86,6 +88,9 @@ snap: ## Accept the insta snapshots (sendito-ui); deletes the .snap.new files of
 
 media: ## Generate screenshots/GIFs (--ignored test, single-thread)
 	@bash scripts/quiet.sh media cargo test -j $(J) -q -p sendito-ui --test media -- --ignored --test-threads=1
+
+site-frames: ## Record the app screens and themes of the landing page (site/frames/)
+	@bash scripts/quiet.sh site-frames cargo test -j $(J) -q -p sendito-ui --test site -- --ignored --test-threads=1
 
 render: ## Render the generated media (docs/media/render.py)
 	python3 docs/media/render.py

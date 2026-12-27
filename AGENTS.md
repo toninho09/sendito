@@ -162,6 +162,7 @@ Never edit these by hand; regenerate them and read the diff:
 | `tests/corpus/expected/` | Anything changed the bytes on the wire | `make corpus-update`; `make corpus` only runs the test |
 | `crates/ui/tests/snapshots/` | A UI change moved a snapshot | `make test P=sendito-ui` first, then `make snap` (see below) |
 | `docs/media/` | Before a release only: a feature change does not regenerate it | `make media`, then `make render` |
+| `site/frames/`, `site/themes.css` | Before a release only, or when the landing page shows a new screen | `make site-frames` |
 
 ### Snapshots
 
