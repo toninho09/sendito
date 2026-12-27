@@ -240,6 +240,8 @@ const RESULT = {
   mqtt: "Three readings on one topic filter, each with its time and its payload.",
   mcp: "The tool answered. You called it like any other request.",
 };
+/** The end of the headline "Send it to …". */
+const TO = { http: "an API", grpc: "a service", ws: "a socket", sse: "a stream", mqtt: "a broker", mcp: "a tool" };
 const waiting = () => (hero.name === "http" ? "ready-2" : "ready");
 
 /** A block that flies from the pressed button to the Send button of the app. */
@@ -270,6 +272,7 @@ async function send(from) {
 
 async function pick(name, { play = true } = {}) {
   pickers.forEach((b) => b.setAttribute("aria-pressed", b.dataset.scene === name));
+  $(".to").textContent = TO[name];
   if (!(await hero.open(name))) return;
   hero.screen.ariaLabel = `Sendito, recorded. ${$(`[data-scene="${name}"]`).textContent.trim()} request.`;
   if (play) await send();
@@ -341,6 +344,18 @@ small.addEventListener("change", () => {
   const step = $(".steps li.on");
   if (step && !small.matches) feature(stage, step.dataset.scene);
 });
+
+// ----- name ----------------------------------------------------------------
+
+const say = $(".say");
+let saying;
+function sayFast() {
+  clearTimeout(saying);
+  say.classList.remove("fast");
+  saying = setTimeout(() => say.classList.add("fast"), 900);
+}
+say.addEventListener("click", sayFast);
+onMiddle([say], () => say.classList.contains("fast") || sayFast(), "0px 0px -25% 0px");
 
 // ----- wire ----------------------------------------------------------------
 

@@ -83,7 +83,8 @@ select option { background: var(--bg); color: var(--fg); }
 
 .hero { padding-block: 56px 96px; background: var(--desk); }
 .opening { display: flex; align-items: center; justify-content: space-between; gap: 48px; margin-bottom: 48px; }
-h1 { flex: none; font-size: 112px; font-size: min(round(down, 12vw, 8px), 160px); line-height: .875; white-space: nowrap; }
+h1 { flex: none; font-size: 112px; font-size: min(round(down, 12vw, 8px), 160px); line-height: 1; white-space: nowrap; }
+.to { display: block; color: var(--accent); }
 .big-send {
   --press: .125em;
   font: inherit; line-height: inherit; padding: 0 .125em; border: 0;
@@ -92,6 +93,21 @@ h1 { flex: none; font-size: 112px; font-size: min(round(down, 12vw, 8px), 160px)
 .big-send:hover { background: var(--fg); }
 .lead { flex: 0 1 380px; padding: 20px 24px 26px; }
 .actions { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 18px; }
+
+/* "send it to", said fast: the words close up by whole pixels of Tiny5 (1/8 em)
+   until the two letters t are one. */
+.name { background: var(--bar-bg); }
+.say {
+  display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; white-space: nowrap;
+  font: 72px/1 var(--pixel); font-size: min(round(down, (100vw - 2 * var(--gutter)) / 4, 8px), 304px);
+  font-kerning: none; transition: color 0s;
+}
+.say span { display: inline-block; }
+.say :nth-child(2) { transition: transform .16s steps(2); }
+.say :nth-child(3) { transition: transform .56s steps(7); }
+.say.fast { color: var(--accent); transition-delay: .56s; }
+.say.fast :nth-child(2) { transform: translateX(-.25em); transition-delay: .4s; }
+.say.fast :nth-child(3) { transform: translateX(-.875em); }
 
 .protocols { display: flex; gap: 4px; }
 .protocols button { padding: 8px 18px 8px 12px; border: 0; background: var(--bar-bg); font-weight: 700; }
