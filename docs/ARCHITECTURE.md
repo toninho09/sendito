@@ -45,7 +45,7 @@ library. The non-UI crates build and test without a terminal.
 | `sendito-pipeline` | `runner`, the send pipeline that both the UI and the CLI use (scope → pre-request script → resolve → send → extract/assert → history), and the response document the viewer reads (pretty JSON with folding, raw text, hex, search) |
 | `sendito-ui` | The ratatui/crossterm app, drawing, overlays, key map and the theme registry. It reaches the protocol crates only through `sendito-pipeline` |
 | `sendito-widgets` | Widgets with no app state: the text editor (vim subset), the editable table, list movement, icon sets and color themes |
-| `sendito-testkit` | HTTP/gRPC/WebSocket/MCP echo servers that record exact bytes, a fake MCP OAuth server, a forward proxy and a test CA / server / client |
+| `sendito-testkit` | HTTP/gRPC/WebSocket/MCP echo servers that record exact bytes, a demo shop server, a fake MCP OAuth server, a forward proxy and a test CA / server / client |
 | `sendito` (binary) | Argument parsing, the headless `run`, `curl` / `http` export, OAuth login/logout, `import`, `theme` |
 
 ## How a request is sent
@@ -92,6 +92,7 @@ Consequences worth knowing:
 | UI flows (scripted keys and mouse) | `crates/ui/tests/flows.rs` | `make test` |
 | UI snapshots (insta; one pane or dialog at 120×40, the layout at 120×40 and 200×60) | `crates/ui/tests/snapshots.rs` | `make test`, accept with `make snap` |
 | Screenshots and GIFs | `crates/ui/tests/media.rs` + `docs/media/render.py` | `make media && make render` |
+| Recorded screens of the landing page | `crates/ui/tests/site.rs` | `make site-frames` |
 | Coverage (all but `ui` and `testkit`, ≥ 80 % lines) | cargo-llvm-cov, by the whole test suite | `make cov` |
 | Performance | `bench/run.sh` (hyperfine, `script(1)`) | `make bench` |
 | Reviewer bundles | `scripts/critic-bundles.sh` | `make bundles` |

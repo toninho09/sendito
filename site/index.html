@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en" data-theme="turbo">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sendito: send it to any API from your terminal</title>
+<meta name="description" content="The API client that lives in your terminal and sends exactly what you wrote. HTTP, gRPC, WebSocket, SSE, MQTT and MCP. Free and open source.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Sendito: send it to any API from your terminal">
+<meta property="og:description" content="HTTP, gRPC, WebSocket, SSE, MQTT and MCP in one terminal app. Try it in the page, no install needed.">
+<meta property="og:url" content="https://toninho09.github.io/sendito/">
+<meta property="og:image" content="https://toninho09.github.io/sendito/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<script>
+  // Before the first paint, so the page does not change its theme on load.
+  try { document.documentElement.dataset.theme = localStorage.getItem("sendito-theme") ?? "turbo"; } catch {}
+</script>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7'%3E%3Cpath fill='%2300a' d='M0 0h7v7H0z'/%3E%3Cpath fill='%23ff5' d='M2 1h3v1H2zM1 2h1v1H1zM2 3h2v1H2zM4 4h1v1H4zM1 5h3v1H1z'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/tiny5.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/atkinson.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" type="module"></script>
+<noscript><style>.term, .protocols, .status, .copy, .theme-menu, .swatches, .race { display: none !important; } .stage-row { display: block; } .steps li { min-height: 0; margin-top: 48px; opacity: 1; }</style></noscript>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="bar">
+  <a class="wordmark" href="#main">sendito</a>
+  <nav aria-label="Main">
+    <a href="introduction.html">Docs</a>
+    <a class="wide-only" href="KEYMAP.html">Key map</a>
+    <a class="wide-only" href="CHANGELOG.html">Changelog</a>
+    <a class="wide-only" href="https://github.com/toninho09/sendito">GitHub</a>
+    <a class="wide-only" href="#install">Install</a>
+  </nav>
+  <label class="theme-menu">Theme <select></select></label>
+</header>
+
+<main id="main">
+
+<section class="hero" aria-label="Sendito">
+  <div class="opening">
+    <h1><button type="button" class="big-send">Send</button> it to <span class="to">an API</span></h1>
+    <div class="window lead">
+      <p>The API client that lives in your terminal and sends exactly what you wrote. HTTP, gRPC, WebSocket, SSE, MQTT and MCP, in one app.</p>
+      <p class="actions">
+        <a class="button" href="#install">Install</a>
+        <a class="button quiet" href="introduction.html">Read the docs</a>
+      </p>
+    </div>
+  </div>
+
+  <div class="protocols" role="group" aria-label="Protocol">
+    <button type="button" data-scene="http" aria-pressed="true"><kbd>1</kbd> HTTP</button>
+    <button type="button" data-scene="grpc" aria-pressed="false"><kbd>2</kbd> gRPC</button>
+    <button type="button" data-scene="ws" aria-pressed="false"><kbd>3</kbd> WebSocket</button>
+    <button type="button" data-scene="sse" aria-pressed="false"><kbd>4</kbd> SSE</button>
+    <button type="button" data-scene="mqtt" aria-pressed="false"><kbd>5</kbd> MQTT</button>
+    <button type="button" data-scene="mcp" aria-pressed="false"><kbd>6</kbd> MCP</button>
+  </div>
+  <div class="term" id="hero-term" data-kind="hero"></div>
+  <p class="status" role="status">This is the real app, recorded cell by cell. Click its tabs, its requests or Send.</p>
+  <noscript><p class="window">The playable terminal needs JavaScript. The <a href="docs/FEATURES.html">feature guide</a> has screenshots.</p></noscript>
+</section>
+
+<section class="name" aria-label="The name">
+  <div class="intro">
+    <h2>Now say it fast</h2>
+    <p>“Send it to” is where the name Sendito comes from. It is also the whole job: write a request, then send it to a server.</p>
+  </div>
+  <button type="button" class="say" aria-label="Send it to, said fast, is Sendito. Play it again."><span>send</span> <span>it</span> <span>to</span></button>
+</section>
+
+<section class="wire" id="wire">
+  <div class="intro">
+    <h2>What you write is what goes out</h2>
+    <p>The file is the request. Sendito adds only what the protocol needs, and <a href="FORMAT.html#what-goes-on-the-wire">the format guide lists every added line</a>. There is no hidden <code>User-Agent</code>. Our tests compare the bytes of each case with a recording.</p>
+  </div>
+  <div class="pair">
+    <figure class="window">
+      <figcaption>create user.toml</figcaption>
+<pre tabindex="0"><span data-w="kind"><i class="k">kind</i> = <i class="s">"http"</i></span>
+<span data-w="method"><i class="k">method</i> = <i class="s">"POST"</i></span>
+<span data-w="url"><i class="k">url</i> = <i class="s">"{{base_url}}/users"</i></span>
+
+<span data-w="type">[body]</span>
+<span data-w="type"><i class="k">type</i> = <i class="s">"json"</i></span>
+<span data-w="text"><i class="k">text</i> = <i class="s">'''</i></span>
+<span data-w="text"><i class="s">{</i></span>
+<span data-w="text"><i class="s">  "name": "Ana",</i></span>
+<span data-w="text"><i class="s">  "age": 31,</i></span>
+<span data-w="text"><i class="s">  "tags": ["a", "b"]</i></span>
+<span data-w="text"><i class="s">}</i></span>
+<span data-w="text"><i class="s">'''</i></span></pre>
+    </figure>
+    <figure class="window">
+      <figcaption>on the wire</figcaption>
+<pre tabindex="0"><span data-w="method url">POST /users HTTP/1.1</span>
+<span data-w="type">Content-Type: application/json<em>your body type</em></span>
+<span class="added">Accept: */*<em>added by the HTTP library</em></span>
+<span data-w="url" class="added">Host: 127.0.0.1:8080<em>added, HTTP needs it</em></span>
+<span data-w="text" class="added">Content-Length: 55<em>added, HTTP needs it</em></span>
+
+<span data-w="text">{</span>
+<span data-w="text">  "name": "Ana",</span>
+<span data-w="text">  "age": 31,</span>
+<span data-w="text">  "tags": ["a", "b"]</span>
+<span data-w="text">}</span></pre>
+    </figure>
+  </div>
+</section>
+
+<section class="folder" id="folder">
+  <div class="tree-side">
+    <pre class="tree" tabindex="0" aria-label="The files of a collection">moka/
+├ .sendito/
+│ ├ environments/
+│ │ ├ ci.toml
+│ │ └ local.toml
+│ └ secrets.toml   <em>not in Git</em>
+├ Menu/
+│ └ list menu.toml
+└ Orders/
+  ├ <mark>1 create order.toml</mark>
+  ├ 2 get order.toml
+  └ 3 cancel order.toml</pre>
+  </div>
+  <div>
+    <h2>Your collection is a folder</h2>
+    <p>Each request is one small text file. Commit the folder, and a change to an API call becomes a diff that your team reviews like any other code. You need no account, and nothing goes to a cloud.</p>
+    <figure class="window diff">
+      <figcaption>git diff</figcaption>
+<pre tabindex="0"><span class="at">Orders/1 create order.toml</span>
+ kind = "http"
+ method = "POST"
+<del>-url = "{{base_url}}/orders"</del>
+<ins>+url = "{{base_url}}/v2/orders"</ins>
+<ins>+</ins>
+<ins>+[[headers]]</ins>
+<ins>+name = "Idempotency-Key"</ins>
+<ins>+value = "{{$uuid}}"</ins></pre>
+    </figure>
+    <p class="note"><code>sendito init</code> puts the secrets, the cookies and the history in <code>.gitignore</code> for you.</p>
+  </div>
+</section>
+
+<section class="scenes" id="features">
+  <h2>A full client, inside your terminal</h2>
+  <div class="stage-row">
+    <div class="stage"><div class="term" id="stage-term" data-kind="feature"></div></div>
+    <ol class="steps">
+      <li data-scene="jq">
+        <h3>Filter while you type</h3>
+        <p>Press <kbd>j</kbd> on a response and write a jq filter. The result follows each key. jq is built in, so you install nothing else.</p>
+        <div class="term" data-kind="feature" data-scene="jq"></div>
+      </li>
+      <li data-scene="secrets">
+        <h3>Share your screen without fear</h3>
+        <p>A secret comes from a local file, from the keychain of your system or from a <code>.env</code> file. Sendito shows that the value is set, and masks the value itself.</p>
+        <div class="term" data-kind="feature" data-scene="secrets"></div>
+      </li>
+      <li data-scene="timing">
+        <h3>Find the slow part</h3>
+        <p>DNS, connection, TLS, first byte and download, for every request. You see at once if the network or the server makes you wait.</p>
+        <div class="term" data-kind="feature" data-scene="timing"></div>
+      </li>
+      <li data-scene="import">
+        <h3>Bring your requests with you</h3>
+        <p>Import from Postman, Insomnia, Bruno, Thunder Client, Yaak, Hoppscotch, Apifox, OpenAPI, <code>.http</code>, HAR or curl. A report names each item that needs your hand. <a href="docs/GUIDES.html#move-from-postman-insomnia-or-bruno">Read the guide.</a></p>
+        <div class="term" data-kind="feature" data-scene="import"></div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="ci" id="ci">
+  <div class="intro">
+    <h2>The same files run in CI</h2>
+    <p><code>sendito run</code> sends a folder, checks your assertions and exits with a number that your pipeline understands. Pick a number. Reports come as text, JSON, JUnit, TAP or HTML. <a href="docs/GUIDES.html#run-your-requests-in-ci">Set it up.</a></p>
+  </div>
+  <fieldset class="codes">
+    <legend>Exit code</legend>
+    <label><input type="radio" name="code" id="code-0" checked><b>0</b> all passed</label>
+    <label><input type="radio" name="code" id="code-1"><b>1</b> a check failed</label>
+    <label><input type="radio" name="code" id="code-2"><b>2</b> a request failed</label>
+    <label><input type="radio" name="code" id="code-3"><b>3</b> a variable is missing</label>
+  </fieldset>
+  <div class="shell">
+<pre class="out-0" tabindex="0"><b>$ sendito run . --env ci --report-file junit=results.xml</b>
+sendito: running 4 request(s) under "."
+<i class="ok">PASS</i>  Menu/list menu.toml  (200 OK, 8 ms)
+<i class="ok">PASS</i>  Orders/1 create order.toml  (201 Created, 5 ms)
+<i class="ok">PASS</i>  Orders/2 get order.toml  (200 OK, 1 ms)
+<i class="ok">PASS</i>  Orders/3 cancel order.toml  (204 No Content, 1 ms)
+4 passed, 0 failed, 0 error(s)  (4, 0.0 s)</pre>
+<pre class="out-1" tabindex="0"><b>$ sendito run . --env ci --report-file junit=results.xml</b>
+sendito: running 4 request(s) under "."
+<i class="ok">PASS</i>  Menu/list menu.toml  (200 OK, 1 ms)
+<i class="err">FAIL</i>  Orders/1 create order.toml  (201 Created, 1 ms)
+      <i class="err">✗ $.total == 13.00  (actual: 12.75)</i>
+<i class="ok">PASS</i>  Orders/2 get order.toml  (200 OK, 0 ms)
+<i class="ok">PASS</i>  Orders/3 cancel order.toml  (204 No Content, 0 ms)
+3 passed, 1 failed, 0 error(s)  (4, 0.0 s)</pre>
+<pre class="out-2" tabindex="0"><b>$ sendito run Menu --env ci</b>
+sendito: running 1 request(s) under "Menu"
+<i class="err">ERROR</i> Menu/list menu.toml  (error sending request for url (http://127.0.0.1:8080/menu): client error (Connect): tcp connect error: Connection refused (os error 61), 1 ms)
+      hint: Nothing listens at 127.0.0.1:8080. Check the port and the URL variables of the ci environment.
+0 passed, 0 failed, 1 error(s)  (1, 0.0 s)</pre>
+<pre class="out-3" tabindex="0"><b>$ sendito run "Orders/2 get order.toml" --env ci</b>
+sendito: <i class="err">unresolved variables: {{order_id}}</i> (define them in the environment or pass --allow-unresolved)</pre>
+  </div>
+</section>
+
+<section class="agents" id="agents">
+  <h2>Let an agent use your API</h2>
+  <p class="lede"><code>sendito serve</code> turns the collection into an MCP server for Claude Code, Cursor or another MCP client. The agent works with the name of a secret. When a response repeats the value, Sendito masks it.</p>
+  <ol class="relay">
+    <li>
+      <h3>The agent writes</h3>
+      <pre tabindex="0">url = "{{base_url}}/orders/ord_1042"
+
+[auth]
+type = "bearer"
+token = "<mark>{{token}}</mark>"</pre>
+    </li>
+    <li>
+      <h3>Your API receives</h3>
+      <pre tabindex="0">GET /orders/ord_1042 HTTP/1.1
+Authorization: Bearer <mark>moka-demo-token</mark></pre>
+    </li>
+    <li>
+      <h3>The agent reads</h3>
+      <pre tabindex="0">"status": "200 OK",
+"body": {
+  "id": "ord_1042",
+  "token_echo": "Bearer <mark>••••••</mark>"
+}</pre>
+    </li>
+  </ol>
+  <div class="command"><code>claude mcp add sendito -- sendito serve ~/api-collection --env local</code><button type="button" class="copy">Copy</button></div>
+  <p class="note">Know the limit: the mask prevents accidents. An agent that writes requests can send a secret to any host. Use <code>--allow-env</code> to choose the environments that it sees, and <code>--no-send</code> to remove the tools that send. <a href="docs/FEATURES.html#agents">Read about agents.</a></p>
+</section>
+
+<section class="themes" id="themes">
+  <div class="intro">
+    <h2>32 themes. This page wears them too.</h2>
+    <p>Pick one. These are the real colors of the app, and the text in each theme has a contrast of 4.5:1 or more. You can also give each environment its own theme, so production never looks like local. A 33rd theme, <code>ansi</code>, takes the colors of your terminal. <a href="docs/THEMES.html">Make your own.</a></p>
+  </div>
+  <div class="swatches"></div>
+</section>
+
+<section class="speed" id="speed">
+  <h2>It opens before you release the key</h2>
+  <div class="race" hidden>
+    <p><b data-page-ms></b> This page, to its first paint, on your computer just now</p>
+    <div class="track"><span class="lane page"></span></div>
+    <p><b>3.1 ms</b> Sendito, to its first frame</p>
+    <div class="track"><span class="lane app"></span></div>
+  </div>
+  <p class="lede">With 1,000 requests in the collection, Sendito draws its first frame in 3.1 ms and uses 12.4 MB of memory. It is one native program, with no browser inside.</p>
+  <p class="note">Mean time inside the process, version 0.2.0, on Linux x86_64 with a Ryzen 5 7600X. <a href="https://github.com/toninho09/sendito/blob/main/docs/reports/performance.md">Read the full report.</a></p>
+</section>
+
+<section class="pricing" id="pricing">
+  <div class="receipt-wrap">
+    <div class="receipt">
+      <p class="receipt-name">sendito</p>
+      <table>
+        <caption>Your order</caption>
+        <tbody>
+          <tr><th scope="row">HTTP and gRPC client</th><td>0.00</td></tr>
+          <tr><th scope="row">WebSocket, SSE, MQTT</th><td>0.00</td></tr>
+          <tr><th scope="row">MCP client and server</th><td>0.00</td></tr>
+          <tr><th scope="row">CI runner, 5 report formats</th><td>0.00</td></tr>
+          <tr><th scope="row">Lua scripts, assertions</th><td>0.00</td></tr>
+          <tr><th scope="row">33 themes</th><td>0.00</td></tr>
+          <tr><th scope="row">Every seat in your company</th><td>0.00</td></tr>
+        </tbody>
+        <tfoot><tr><th scope="row">Total</th><td>$0.00</td></tr></tfoot>
+      </table>
+      <p>MIT or Apache-2.0.<br>You keep the source code.</p>
+    </div>
+  </div>
+  <div>
+    <h2>Pay with nothing</h2>
+    <p>Sendito is open source. There is no paid plan, no trial and no sign-up form. Read the code, change it, ship it at work.</p>
+    <h3>Not on the menu</h3>
+    <ul class="off-menu">
+      <li>A build for Windows</li>
+      <li>HTTP/3 and gRPC-Web</li>
+      <li>Scripts in JavaScript. Sendito uses Lua.</li>
+      <li>Accounts and cloud sync. Your Git repository does that job.</li>
+    </ul>
+    <p class="note"><a href="docs/FEATURES.html#known-limits">See all the known limits</a> before you order.</p>
+  </div>
+</section>
+
+<section class="install" id="install">
+  <h2>Install it, then press Send</h2>
+  <div class="ways">
+    <div>
+      <h3>macOS, Apple silicon</h3>
+      <div class="command"><code>v=v@VERSION@
+f=sendito-$v-aarch64-apple-darwin
+url=https://github.com/toninho09/sendito/releases/download
+curl -fL -O $url/$v/$f.tar.gz -O $url/$v/$f.tar.gz.sha256
+shasum -a 256 -c $f.tar.gz.sha256 &amp;&amp; tar xzf $f.tar.gz
+sudo install $f/sendito /usr/local/bin/</code><button type="button" class="copy">Copy</button></div>
+    </div>
+    <div>
+      <h3>Linux, x86_64</h3>
+      <div class="command"><code>v=v@VERSION@
+f=sendito-$v-x86_64-unknown-linux-gnu
+url=https://github.com/toninho09/sendito/releases/download
+curl -fL -O $url/$v/$f.tar.gz -O $url/$v/$f.tar.gz.sha256
+sha256sum -c $f.tar.gz.sha256 &amp;&amp; tar xzf $f.tar.gz
+sudo install $f/sendito /usr/local/bin/</code><button type="button" class="copy">Copy</button></div>
+    </div>
+    <div>
+      <h3>From source</h3>
+      <div class="command"><code>git clone https://github.com/toninho09/sendito
+cd sendito
+cargo install --locked --path .</code><button type="button" class="copy">Copy</button></div>
+      <p class="note">Needs Rust 1.89 or later and a C compiler.</p>
+    </div>
+    <div>
+      <h3>Your first collection</h3>
+      <div class="command"><code>sendito init my-api
+cd my-api
+sendito</code><button type="button" class="copy">Copy</button></div>
+      <p class="note"><a href="docs/GUIDES.html#your-first-collection">Follow the first guide.</a></p>
+    </div>
+  </div>
+</section>
+
+<section class="docs" id="docs">
+  <h2>Read the docs</h2>
+  <div class="shelf">
+    <div>
+      <h3>Learn</h3>
+      <ul>
+        <li><a href="introduction.html">Introduction</a> What Sendito is and how to start</li>
+        <li><a href="docs/GUIDES.html">Guides</a> Login tokens, CI, gRPC, imports, agents</li>
+        <li><a href="docs/FEATURES.html">Features</a> Every feature, with its keys and settings</li>
+        <li><a href="docs/TROUBLESHOOTING.html">Troubleshooting</a> When something does not work</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Look up</h3>
+      <ul>
+        <li><a href="KEYMAP.html">Key map</a> Every key and command</li>
+        <li><a href="docs/CLI.html">Command line</a> Commands, flags and exit codes</li>
+        <li><a href="FORMAT.html">Request file format</a> Each field, and what goes on the wire</li>
+        <li><a href="docs/THEMES.html">Themes</a> Color tokens and your own themes</li>
+        <li><a href="CHANGELOG.html">Changelog</a> What is new in each version</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Contribute</h3>
+      <ul>
+        <li><a href="docs/index.html">Documentation index</a> What each document covers</li>
+        <li><a href="docs/ARCHITECTURE.html">Architecture</a> How the crates fit together</li>
+        <li><a href="docs/MAP.html">Feature map</a> From a feature to its code</li>
+        <li><a href="docs/DEBT.html">Known limitations</a> What the libraries do not allow</li>
+        <li><a href="https://github.com/toninho09/sendito">Source code</a> Issues and pull requests</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <p>Sendito is free software under <a href="https://github.com/toninho09/sendito/blob/main/LICENSE-MIT">MIT</a> or <a href="https://github.com/toninho09/sendito/blob/main/LICENSE-APACHE">Apache-2.0</a>. This page loads nothing from other sites.</p>
+  <p>Set in Tiny5, Atkinson Hyperlegible Next and JetBrains Mono, under the <a href="fonts/OFL.txt">SIL Open Font License</a>.</p>
+</footer>
+</body>
+</html>

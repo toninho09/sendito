@@ -12,9 +12,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use base64::Engine as _;
+use mlua::serde::{DeserializeOptions, SerializeOptions};
 use mlua::{
-    DeserializeOptions, HookTriggers, Lua, LuaOptions, LuaSerdeExt, SerializeOptions, StdLib,
-    UserData, UserDataFields, UserDataMethods, Value, VmState,
+    HookTriggers, Lua, LuaOptions, LuaSerdeExt, LuaString, StdLib, UserData, UserDataFields,
+    UserDataMethods, Value, VmState,
 };
 
 use crate::model::{Body, KeyValue, LuaScript, Request};
@@ -629,13 +630,13 @@ fn sandbox() -> LuaResult<Budgeted> {
 
     g.set(
         "hash",
-        lua.create_function(|_, (algo, value): (String, mlua::String)| {
+        lua.create_function(|_, (algo, value): (String, LuaString)| {
             digest(algo.trim(), &value.as_bytes()).map_err(fail)
         })?,
     )?;
     g.set(
         "base64_encode",
-        lua.create_function(|_, value: mlua::String| {
+        lua.create_function(|_, value: LuaString| {
             Ok(base64::engine::general_purpose::STANDARD.encode(value.as_bytes()))
         })?,
     )?;

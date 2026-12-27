@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.3 — 2026-12-27
+
+### Security
+
+* The OS keychain on Linux uses `zbus` 6, which corrects RUSTSEC-2026-0724: a
+  message with an unknown header field could cut Sendito off from the keychain.
+  Secrets that older versions saved stay readable.
+
+### Fixes
+
+* When the OS keychain does not open, the error gives the cause.
+
+### Dependencies
+
+* All the libraries are at their latest compatible versions. The `keyring`
+  crate is replaced by `keyring-core` and the store of each system.
+
+### Documentation
+
+* The site opens on a landing page with recorded screens of Sendito that the
+  visitor can control, in the 32 RGB themes. The README moves to
+  `introduction.html`; the other pages keep their addresses. `make site-frames`
+  records the screens.
+* The "edit" links of the site open the right file on GitHub.
+* The README installs the current release and counts the themes correctly.
+
 ## 0.4.2 — 2026-12-19
 
 ### Fixes

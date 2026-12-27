@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Harness, Must};
+use common::{Harness, Must, open};
 use sendito_testkit::{grpc_echo, http_echo, ws_echo};
 
 struct Servers {
@@ -37,14 +37,6 @@ fn harness(s: &Servers, w: u16, h: u16) -> Harness {
     let mut h = Harness::with(w, h, |d| common::demo_collection(d, &hu, &gt));
     h.app.set_env(Some("local".into()));
     h
-}
-
-fn open(h: &mut Harness, name: &str) {
-    h.key("ctrl+w h");
-    h.app.tree.set_filter(name);
-    h.key("enter");
-    h.app.tree.set_filter("");
-    h.draw();
 }
 
 /// An `http(s)://` URL in the server field connects without a config entry.

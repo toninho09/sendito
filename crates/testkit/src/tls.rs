@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
+use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
@@ -25,14 +25,15 @@ pub fn generate() -> Result<TestCerts, Box<dyn std::error::Error + Send + Sync>>
     let mut ca_params = CertificateParams::new(Vec::<String>::new())?;
     ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     let ca = ca_params.self_signed(&ca_key)?;
+    let issuer = Issuer::new(ca_params, ca_key);
 
     let server_key = KeyPair::generate()?;
     let server_params = CertificateParams::new(vec!["localhost".into(), "127.0.0.1".into()])?;
-    let server = server_params.signed_by(&server_key, &ca, &ca_key)?;
+    let server = server_params.signed_by(&server_key, &issuer)?;
 
     let client_key = KeyPair::generate()?;
     let client_params = CertificateParams::new(vec!["localhost".into()])?;
-    let client = client_params.signed_by(&client_key, &ca, &ca_key)?;
+    let client = client_params.signed_by(&client_key, &issuer)?;
 
     Ok(TestCerts {
         ca_pem: ca.pem().into_bytes(),

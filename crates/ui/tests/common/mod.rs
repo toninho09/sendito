@@ -416,47 +416,55 @@ impl Harness {
     }
 }
 
+/// Opens a saved request from the tree.
+pub fn open(h: &mut Harness, name: &str) {
+    h.key("ctrl+w h");
+    h.app.tree.set_filter(name);
+    h.key("enter");
+    h.app.tree.set_filter("");
+    h.draw();
+}
+
+/// A cell color as text: `reset`, `#rrggbb`, `i<index>` or the color name.
+pub fn color_text(c: ratatui::style::Color) -> String {
+    use ratatui::style::Color;
+    match c {
+        Color::Reset => "reset".into(),
+        Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
+        Color::Indexed(i) => format!("i{i}"),
+        other => format!("{other:?}").to_lowercase(),
+    }
+}
+
+/// The attributes of a cell, one letter each.
+pub fn flags_text(m: ratatui::style::Modifier) -> String {
+    use ratatui::style::Modifier;
+    [
+        (Modifier::BOLD, 'b'),
+        (Modifier::ITALIC, 'i'),
+        (Modifier::UNDERLINED, 'u'),
+        (Modifier::REVERSED, 'r'),
+        (Modifier::DIM, 'd'),
+        (Modifier::CROSSED_OUT, 'x'),
+    ]
+    .iter()
+    .filter(|(flag, _)| m.contains(*flag))
+    .map(|(_, letter)| letter)
+    .collect()
+}
+
 /// Styled screen dump for the media renderer (docs/media/render.py).
 pub fn buffer_json(buf: &ratatui::buffer::Buffer) -> String {
-    use ratatui::style::{Color, Modifier};
-    fn color(c: Color) -> String {
-        match c {
-            Color::Reset => "reset".into(),
-            Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
-            Color::Indexed(i) => format!("i{i}"),
-            other => format!("{other:?}").to_lowercase(),
-        }
-    }
     let mut rows = Vec::new();
     for y in 0..buf.area.height {
         let mut cells = Vec::new();
         for x in 0..buf.area.width {
             let c = &buf[(x, y)];
-            let m = c.modifier;
-            let mut flags = String::new();
-            if m.contains(Modifier::BOLD) {
-                flags.push('b');
-            }
-            if m.contains(Modifier::ITALIC) {
-                flags.push('i');
-            }
-            if m.contains(Modifier::UNDERLINED) {
-                flags.push('u');
-            }
-            if m.contains(Modifier::REVERSED) {
-                flags.push('r');
-            }
-            if m.contains(Modifier::DIM) {
-                flags.push('d');
-            }
-            if m.contains(Modifier::CROSSED_OUT) {
-                flags.push('x');
-            }
             cells.push(serde_json::json!([
                 c.symbol(),
-                color(c.fg),
-                color(c.bg),
-                flags
+                color_text(c.fg),
+                color_text(c.bg),
+                flags_text(c.modifier)
             ]));
         }
         rows.push(serde_json::Value::Array(cells));

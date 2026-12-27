@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use sendito_core::VarValue;
 
@@ -230,26 +230,39 @@ pub trait Keychain: Send + Sync {
 /// The platform keychain: Secret Service on Linux, Keychain on macOS.
 pub struct OsKeychain;
 
+/// The store of the platform, opened at the first use of the keychain.
+static OS_STORE: LazyLock<std::result::Result<(), String>> = LazyLock::new(|| {
+    #[cfg(target_os = "macos")]
+    let store = apple_native_keyring_store::keychain::Store::new();
+    #[cfg(not(target_os = "macos"))]
+    let store = zbus_secret_service_keyring_store::Store::new();
+    keyring_core::set_default_store(store.map_err(|e| e.to_string())?);
+    Ok(())
+});
+
+fn os_entry(account: &str) -> std::result::Result<keyring_core::Entry, String> {
+    OS_STORE.clone()?;
+    keyring_core::Entry::new(KEYCHAIN_SERVICE, account).map_err(|e| e.to_string())
+}
+
 impl Keychain for OsKeychain {
     fn get(&self, account: &str) -> std::result::Result<Option<String>, String> {
-        let e = keyring::Entry::new(KEYCHAIN_SERVICE, account).map_err(|e| e.to_string())?;
-        match e.get_password() {
+        match os_entry(account)?.get_password() {
             Ok(v) => Ok(Some(v)),
-            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
             Err(e) => Err(e.to_string()),
         }
     }
 
     fn set(&self, account: &str, value: &str) -> std::result::Result<(), String> {
-        keyring::Entry::new(KEYCHAIN_SERVICE, account)
-            .and_then(|e| e.set_password(value))
+        os_entry(account)?
+            .set_password(value)
             .map_err(|e| e.to_string())
     }
 
     fn delete(&self, account: &str) -> std::result::Result<(), String> {
-        let e = keyring::Entry::new(KEYCHAIN_SERVICE, account).map_err(|e| e.to_string())?;
-        match e.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        match os_entry(account)?.delete_credential() {
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(e) => Err(e.to_string()),
         }
     }
