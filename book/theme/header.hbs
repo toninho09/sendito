@@ -1,2 +1,9 @@
-{{!-- mdbook pulls the page up by the height of its menu bar. --}}
-<p style="margin: 0; padding: calc(var(--menu-bar-height) + 8px) 15px 0"><a style="color: var(--links)" href="{{ path_to_root }}index.html">Sendito home</a></p>
+{{!-- mdbook has no slot in its menu bar, and content above the bar pushes it down. The script moves the link into the bar. --}}
+<a id="home-link" href="{{ path_to_root }}index.html" title="Sendito home" aria-label="Sendito home" hidden><span class="fa-svg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1 0 8h2v7h4v-5h4v5h4V8h2z"/></svg></span></a>
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const home = document.getElementById("home-link");
+    document.querySelector("#mdbook-menu-bar .left-buttons").prepend(home);
+    home.hidden = false;
+  });
+</script>
